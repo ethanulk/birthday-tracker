@@ -51,6 +51,59 @@
     ? crypto.randomUUID()
     : `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
 
+  /* ---------- Countries & flags ---------- */
+  const COUNTRY_CODES = ('AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ '
+    + 'BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH '
+    + 'ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL '
+    + 'IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME '
+    + 'MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH '
+    + 'PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC '
+    + 'TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW')
+    .split(' ');
+  const COUNTRY_SET = new Set(COUNTRY_CODES);
+  const regionNames = (() => {
+    try { return new Intl.DisplayNames(['en'], { type: 'region' }); } catch { return null; }
+  })();
+  const countryName = (code) => {
+    if (!code) return '';
+    try { return (regionNames && regionNames.of(code)) || code; } catch { return code; }
+  };
+  const COUNTRIES = COUNTRY_CODES
+    .map((code) => ({ code, name: countryName(code) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const COUNTRY_ALIASES = {
+    UK: 'GB', USA: 'US', UAE: 'AE', KOREA: 'KR', 'SOUTH KOREA': 'KR',
+    HOLLAND: 'NL', PHILIPPINES: 'PH', PINAS: 'PH', AMERICA: 'US', BRITAIN: 'GB', ENGLAND: 'GB',
+  };
+  // Two regional-indicator symbols → flag emoji, drawn by the bundled Twemoji flag font.
+  const flagEmoji = (code) => (/^[A-Z]{2}$/.test(code || '')
+    ? String.fromCodePoint(...[...code].map((c) => 0x1F1E6 + c.charCodeAt(0) - 65))
+    : '');
+  function flagHtml(code, cls = '') {
+    if (!code) return '';
+    const name = countryName(code);
+    return `<span class="flag${cls ? ` ${cls}` : ''}" role="img" aria-label="${esc(name)}" title="${esc(name)}">${flagEmoji(code)}</span>`;
+  }
+  const personCountry = (p) => (p.circle === 'online' ? p.onlineMeta.country : '');
+
+  function searchCountries(rawQuery) {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!q) return COUNTRIES;
+    const upper = q.toUpperCase();
+    const aliasCode = COUNTRY_ALIASES[upper] || '';
+    const exact = [];
+    const prefix = [];
+    const contains = [];
+    for (const item of COUNTRIES) {
+      const n = item.name.toLowerCase();
+      const c = item.code.toLowerCase();
+      if (c === q || item.code === aliasCode || n === q) exact.push(item);
+      else if (n.startsWith(q) || c.startsWith(q)) prefix.push(item);
+      else if (n.includes(q)) contains.push(item);
+    }
+    return [...exact, ...prefix, ...contains];
+  }
+
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const darkScheme = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -97,6 +150,31 @@
   const countdownLong = (d) => (d === 0 ? 'today' : d === 1 ? 'tomorrow' : `in ${d} days`);
   const countdownShort = (d) => (d === 0 ? 'today' : d === 1 ? 'tmrw' : `${d}d`);
   const shortDate = (p) => `${MON[p.birthMonth - 1]} ${pad2(p.birthDay)}`;
+
+  /* ---------- Live countdown (days · hours · minutes · seconds) ---------- */
+  function splitMs(ms) {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    return {
+      d: Math.floor(total / 86400),
+      h: Math.floor((total % 86400) / 3600),
+      m: Math.floor((total % 3600) / 60),
+      s: total % 60,
+    };
+  }
+  const formatCompact = ({ d, h, m, s }) => `${d ? `${d}d ` : ''}${pad2(h)}h ${pad2(m)}m ${pad2(s)}s`;
+  const endOfToday = () => { const d = startOfToday(); d.setDate(d.getDate() + 1); return d; };
+  // Counts down to the birthday's local midnight; on the day itself, to the end of the day.
+  const countdownTarget = (n) => (n.days === 0 ? endOfToday() : n.date).getTime();
+
+  function compactTimer(target, label) {
+    return `<span class="timer" role="timer" aria-live="off" aria-label="${esc(label)}" data-countdown="${target}" data-format="compact">${formatCompact(splitMs(target - Date.now()))}</span>`;
+  }
+
+  function blockTimer(target, label) {
+    const p = splitMs(target - Date.now());
+    const cell = (unit, text) => `<div class="cd-cell"><span class="cd-num" data-unit="${unit}">${unit === 'd' ? p.d : pad2(p[unit])}</span><span class="micro">${text}</span></div>`;
+    return `<div class="countdown" role="timer" aria-live="off" aria-label="${esc(label)}" data-countdown="${target}">${cell('d', 'days')}${cell('h', 'hrs')}${cell('m', 'min')}${cell('s', 'sec')}</div>`;
+  }
 
   /* ---------- Timezones (best effort: UTC±H[:MM], abbreviations, IANA) ---------- */
   function timeIn(tz) {
@@ -151,6 +229,7 @@
 
     const likes = parseLikes(r.likes);
     const om = (r.onlineMeta && typeof r.onlineMeta === 'object') ? r.onlineMeta : {};
+    const country = String(om.country ?? '').trim().toUpperCase();
 
     return {
       id: typeof r.id === 'string' && r.id ? r.id : uid(),
@@ -166,6 +245,7 @@
         username: String(om.username ?? '').trim().replace(/^@/, '').slice(0, 60),
         platform: String(om.platform ?? '').trim().slice(0, 40),
         timezone: String(om.timezone ?? '').trim().slice(0, 40),
+        country: COUNTRY_SET.has(country) ? country : '',
       },
     };
   }
@@ -213,6 +293,7 @@
     view: store.get(KEYS.view) === 'calendar' ? 'calendar' : 'upcoming',
     sort: store.get(KEYS.sort) === 'name' ? 'name' : 'date',
     query: '',
+    country: '',
   };
 
   const scoped = () => (state.circle === 'all'
@@ -222,7 +303,8 @@
   function matchesQuery(p, q) {
     if (!q) return true;
     const onlineBits = p.circle === 'online'
-      ? [p.onlineMeta.username, `@${p.onlineMeta.username}`, p.onlineMeta.platform, p.onlineMeta.timezone]
+      ? [p.onlineMeta.username, `@${p.onlineMeta.username}`, p.onlineMeta.platform, p.onlineMeta.timezone,
+        p.onlineMeta.country, countryName(p.onlineMeta.country)]
       : [];
     const hay = [
       p.name, p.description, p.favoriteFood, ...p.likes, ...onlineBits,
@@ -253,6 +335,7 @@
     const om = p.onlineMeta;
     return [
       om.username ? `@${om.username}` : null,
+      om.country ? countryName(om.country) : null,
       om.platform || null,
       om.timezone || null,
     ].filter(Boolean).join(' · ');
@@ -287,9 +370,15 @@
         ? `${plural(list.length, 'person', 'people')} across three circles.`
         : `${plural(list.length, 'person', 'people')} in ${CIRCLES[state.circle].label}.`;
       const next = list.find((e) => e.n.days > 0) || list[0];
-      lede = next
-        ? `${esc(scope)} next up: <strong>${esc(next.p.name)}</strong>, ${countdownLong(next.n.days)}.`
-        : `${esc(scope)} nobody here yet.`;
+      if (next) {
+        const nextFlag = flagHtml(personCountry(next.p), 'name-flag');
+        const nextWhen = next.n.days === 0
+          ? `today · ${compactTimer(countdownTarget(next.n), `time left in ${next.p.name}'s birthday`)} left`
+          : `in ${compactTimer(countdownTarget(next.n), `countdown to ${next.p.name}'s birthday`)}`;
+        lede = `${esc(scope)} next up: <strong>${esc(next.p.name)}</strong>${nextFlag} — ${nextWhen}.`;
+      } else {
+        lede = `${esc(scope)} nobody here yet.`;
+      }
     }
 
     let html = `
@@ -354,11 +443,16 @@
                 <div class="feature-body">
                   <span class="tag${idx === 0 ? ' tag--invert' : ''}">happy birthday</span>
                   <h3 class="feature-name">
-                    <button class="stretch-btn" type="button" data-open="${esc(p.id)}">${esc(p.name)}</button>
+                    <button class="stretch-btn" type="button" data-open="${esc(p.id)}">${esc(p.name)}${flagHtml(personCountry(p), 'name-flag')}</button>
                   </h3>
                   <p class="micro">${esc(meta)}</p>
                   ${p.description ? `<p class="serif">${esc(p.description)}</p>` : ''}
                   ${renderPills(p.likes, 5)}
+                  <div class="feature-timer">
+                    <span class="pulse" aria-hidden="true"></span>
+                    <span>left today ·</span>
+                    ${compactTimer(countdownTarget(n), `time remaining in ${p.name}'s birthday`)}
+                  </div>
                 </div>
                 <div class="feature-date" aria-hidden="true">
                   <span class="feature-day">${pad2(today.getDate())}</span>
@@ -384,11 +478,14 @@
               ${upNext.map(({ p, n }, idx) => {
                 const turn = turningLabel(n);
                 const loud = loudAvailable && idx === 0;
+                const cc = personCountry(p);
                 const footTag = state.circle === 'all'
                   ? circleTag(p)
-                  : (p.circle === 'online' && p.onlineMeta.platform
-                    ? `<span class="tag">${esc(p.onlineMeta.platform)}</span>`
-                    : (p.likes[0] ? `<span class="tag">${esc(p.likes[0])}</span>` : ''));
+                  : (cc
+                    ? `<span class="tag">${flagHtml(cc)} ${esc(countryName(cc))}</span>`
+                    : (p.circle === 'online' && p.onlineMeta.platform
+                      ? `<span class="tag">${esc(p.onlineMeta.platform)}</span>`
+                      : (p.likes[0] ? `<span class="tag">${esc(p.likes[0])}</span>` : '')));
                 return `
                 <article class="card">
                   <div class="card-top">
@@ -396,9 +493,13 @@
                     <span class="tag${loud ? ' tag--invert' : ''}">${countdownShort(n.days)}</span>
                   </div>
                   <h3 class="card-title">
-                    <button class="stretch-btn" type="button" data-open="${esc(p.id)}">${esc(p.name)}</button>
+                    <button class="stretch-btn" type="button" data-open="${esc(p.id)}">${esc(p.name)}${flagHtml(cc, 'name-flag')}</button>
                   </h3>
                   <p class="micro card-meta">${shortDate(p)}${turn ? ` · ${esc(turn)}` : ''}</p>
+                  <div class="card-timer">
+                    ${idx === 0 ? '<span class="pulse" aria-hidden="true"></span>' : ''}
+                    ${compactTimer(countdownTarget(n), `countdown to ${p.name}'s birthday`)}
+                  </div>
                   ${footTag ? `<div class="card-foot">${footTag}</div>` : ''}
                 </article>`;
               }).join('')}
@@ -415,12 +516,13 @@
           <h2 class="section-label" id="resultsLabel">${label(isCal ? 'calendar' : 'everyone')}</h2>
           <span class="micro" id="resultCount" aria-live="polite"></span>
         </div>
+        <div id="countryStrip"></div>
         <div class="toolbar">
           <label class="search">
             <span class="visually-hidden">search people</span>
             <span class="micro" aria-hidden="true">find</span>
             <input id="search" type="search" autocomplete="off" spellcheck="false"
-              placeholder="name, likes, platform…" value="${esc(state.query)}">
+              placeholder="name, likes, country, platform…" value="${esc(state.query)}">
             <kbd aria-hidden="true">/</kbd>
           </label>
           ${isCal ? '' : `
@@ -443,20 +545,49 @@
   }
 
   /* ---------- Render: results ---------- */
+  function renderCountryStrip(scopePeople) {
+    const strip = $('#countryStrip');
+    if (!strip) return;
+    const tally = new Map();
+    for (const p of scopePeople) {
+      const cc = personCountry(p);
+      if (cc) tally.set(cc, (tally.get(cc) || 0) + 1);
+    }
+    if (state.country && !tally.has(state.country)) state.country = '';
+    if (!tally.size) { strip.innerHTML = ''; return; }
+
+    const entries = [...tally.entries()]
+      .map(([code, count]) => ({ code, count, name: countryName(code) }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+    strip.innerHTML = `<div class="country-strip" role="group" aria-label="filter online friends by country">
+      <span class="micro strip-label">from</span>
+      ${entries.map(({ code, count, name }) => {
+        const active = state.country === code;
+        return `<button type="button" class="tag country-chip" data-country="${code}" aria-pressed="${active}">
+          ${flagHtml(code)} ${esc(name)} · ${count}
+        </button>`;
+      }).join('')}
+    </div>`;
+  }
+
   function renderResults() {
     const box = $('#results');
     if (!box) return;
+    const scopePeople = scoped();
+    renderCountryStrip(scopePeople);
+
     const q = state.query.trim().toLowerCase();
     const today = startOfToday();
-    const list = scoped()
-      .filter((p) => matchesQuery(p, q))
+    const list = scopePeople
+      .filter((p) => (!state.country || personCountry(p) === state.country) && matchesQuery(p, q))
       .map((p) => ({ p, n: nextBirthday(p, today) }));
 
     const count = $('#resultCount');
     if (count) count.textContent = plural(list.length, 'person', 'people');
 
     if (state.view === 'calendar') {
-      box.innerHTML = renderCalendar(list, today, q);
+      box.innerHTML = renderCalendar(list, today, q || state.country);
       return;
     }
 
@@ -478,6 +609,9 @@
         online || null,
       ].filter(Boolean);
       const hasFoot = p.likes.length > 0 || Boolean(p.favoriteFood);
+      const countHtml = n.days <= 7
+        ? `· ${n.days === 0 ? 'today · ' : ''}${compactTimer(countdownTarget(n), `countdown to ${p.name}'s birthday`)}`
+        : `· ${countdownLong(n.days)}`;
 
       return `
       <li>
@@ -485,13 +619,13 @@
           <div class="entry-head">
             <div class="entry-title-wrap">
               <h3 class="entry-name">
-                <button class="stretch-btn" type="button" data-open="${esc(p.id)}">${esc(p.name)}</button>
+                <button class="stretch-btn" type="button" data-open="${esc(p.id)}">${esc(p.name)}${flagHtml(personCountry(p), 'name-flag')}</button>
               </h3>
               ${metaBits.length ? `<span class="micro">${esc(metaBits.join(' · '))}</span>` : ''}
             </div>
             <div class="entry-right">
               <span class="entry-date">${shortDate(p)}</span>
-              <span class="entry-count${n.days <= 7 ? ' is-soon' : ''}">· ${countdownLong(n.days)}</span>
+              <span class="entry-count${n.days <= 7 ? ' is-soon' : ''}">${countHtml}</span>
             </div>
           </div>
           ${p.description ? `<p class="serif">${esc(p.description)}</p>` : ''}
@@ -506,7 +640,7 @@
   }
 
   function renderCalendar(list, today, q) {
-    if (!list.length && q) return noResults(q);
+    if (!list.length && q) return noResults(typeof q === 'string' ? q : '');
     const currentMonth = today.getMonth() + 1;
     const showCircle = state.circle === 'all';
     return `<div class="month-grid">${MONTHS.map((name, i) => {
@@ -527,7 +661,7 @@
             <li>
               <button class="month-item" type="button" data-open="${esc(p.id)}">
                 <span class="d">${pad2(p.birthDay)}</span>
-                <span class="n">${esc(p.name)}</span>
+                <span class="n">${esc(p.name)}${flagHtml(personCountry(p), 'name-flag')}</span>
                 ${showCircle ? `<span class="c">${CIRCLES[p.circle].short}</span>` : '<span></span>'}
               </button>
             </li>`).join('')}</ul>` : '<p class="micro">— none</p>'}
@@ -536,7 +670,8 @@
   }
 
   function noResults(q) {
-    if (q) return `<p class="no-results">no matches for “${esc(q)}”. try a name, a like, or a platform.</p>`;
+    if (q) return `<p class="no-results">no matches for “${esc(q)}”. try a name, country, like, or platform.</p>`;
+    if (state.country) return `<p class="no-results">no matches in ${esc(countryName(state.country))}.</p>`;
     const where = state.circle === 'all' ? 'here' : `in ${CIRCLES[state.circle].label}`;
     return `<p class="no-results">nobody ${esc(where)} yet. <button class="link-btn" type="button" data-action="add">add someone <span class="arr" aria-hidden="true">↗</span></button></p>`;
   }
@@ -563,6 +698,7 @@
   let modalEl = null;
   let lastFocus = null;
   let activeDetailId = null;
+  let activeCountryClose = null;
 
   const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
@@ -589,6 +725,7 @@
 
   function closeModal() {
     activeDetailId = null;
+    activeCountryClose = null;
     if (!modalEl) return;
     const el = modalEl;
     modalEl = null;
@@ -638,6 +775,9 @@
     }
     if (p.circle === 'online') {
       const om = p.onlineMeta;
+      if (om.country) {
+        facts.push(['from', `${flagHtml(om.country)} ${esc(countryName(om.country))} <span class="micro">· ${esc(om.country)}</span>`]);
+      }
       if (om.username) facts.push(['username', `@${esc(om.username)}`, true]);
       if (om.platform) facts.push(['platform', esc(om.platform)]);
       if (om.timezone) {
@@ -646,13 +786,19 @@
       }
     }
 
+    const timerCaption = n.days === 0
+      ? 'left in birthday today'
+      : `until ${MON[p.birthMonth - 1]} ${pad2(p.birthDay)} · 00:00`;
+
     openModal(`
       <div class="panel-head">
         <span class="micro">${esc(CIRCLES[p.circle].label)}</span>
         <button class="icon-btn" type="button" data-action="close" aria-label="close">esc</button>
       </div>
-      <h2 class="panel-title" id="modalTitle">${esc(p.name)}</h2>
+      <h2 class="panel-title" id="modalTitle">${esc(p.name)}${flagHtml(personCountry(p), 'name-flag')}</h2>
       <p class="micro panel-meta">${esc(meta)}</p>
+      ${blockTimer(countdownTarget(n), `live countdown for ${p.name}`)}
+      <p class="micro cd-caption">${esc(timerCaption)}</p>
       ${p.description ? `<p class="serif">${esc(p.description)}</p>` : ''}
       ${facts.length ? `<dl class="facts">${facts.map(([k, v, mono]) => `
         <div class="fact"><dt class="micro">${esc(k)}</dt><dd${mono ? ' class="mono"' : ''}>${v}</dd></div>`).join('')}</dl>` : ''}
@@ -687,12 +833,14 @@
   /* ---------- Add / edit form ---------- */
   function openForm(id = null) {
     activeDetailId = null;
+    activeCountryClose = null;
     const existing = id ? byId(id) : null;
     const p = existing || {
       name: '', circle: state.circle !== 'all' ? state.circle : 'friends',
       birthMonth: '', birthDay: '', birthYear: null, description: '', likes: [],
-      favoriteFood: '', onlineMeta: { username: '', platform: '', timezone: '' },
+      favoriteFood: '', onlineMeta: { username: '', platform: '', timezone: '', country: '' },
     };
+    const initCountry = p.onlineMeta.country || '';
     const thisYear = new Date().getFullYear();
 
     const panel = openModal(`
@@ -759,9 +907,26 @@
         <fieldset class="field online-fields" id="onlineFields"${p.circle === 'online' ? '' : ' hidden'}>
           <legend class="visually-hidden">online details</legend>
           <span class="micro">online details</span>
-          <div class="field">
-            <label class="micro field-label" for="f-user">username</label>
-            <input class="input" id="f-user" name="username" maxlength="60" autocomplete="off" value="${esc(p.onlineMeta.username)}" placeholder="@handle">
+          <div class="field-row-2">
+            <div class="field">
+              <label class="micro field-label" for="f-user">username</label>
+              <input class="input" id="f-user" name="username" maxlength="60" autocomplete="off" value="${esc(p.onlineMeta.username)}" placeholder="@handle">
+            </div>
+            <div class="field">
+              <label class="micro field-label" for="f-country-search">country / flag</label>
+              <div class="country-picker" id="countryPicker">
+                <input type="hidden" name="country" id="f-country" value="${esc(initCountry)}">
+                <div class="country-box">
+                  <span class="country-lead" id="countryLead" aria-hidden="true">${initCountry ? flagHtml(initCountry) : '—'}</span>
+                  <input class="country-input" id="f-country-search" type="text" role="combobox"
+                    aria-autocomplete="list" aria-expanded="false" aria-controls="countryListbox"
+                    autocomplete="off" spellcheck="false" placeholder="country or code…"
+                    value="${esc(initCountry ? countryName(initCountry) : '')}">
+                  <button class="country-clear" id="countryClear" type="button" aria-label="clear country"${initCountry ? '' : ' hidden'}>×</button>
+                </div>
+                <ul class="country-list" id="countryListbox" role="listbox" hidden></ul>
+              </div>
+            </div>
           </div>
           <div class="field-row-2">
             <div class="field">
@@ -810,9 +975,14 @@
     likesInput.addEventListener('input', syncLikesPreview);
     syncDayMax();
     syncLikesPreview();
+    initCountryPicker(form);
 
     form.addEventListener('change', (e) => {
-      if (e.target.name === 'circle') $('#onlineFields', form).hidden = e.target.value !== 'online';
+      if (e.target.name === 'circle') {
+        const isOnline = e.target.value === 'online';
+        $('#onlineFields', form).hidden = !isOnline;
+        if (!isOnline && activeCountryClose) activeCountryClose();
+      }
     });
     form.addEventListener('input', (e) => {
       if (e.target.getAttribute('aria-invalid') === 'true') {
@@ -823,6 +993,135 @@
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       submitForm(form, existing);
+    });
+  }
+
+  function initCountryPicker(form) {
+    const picker = $('#countryPicker', form);
+    const hidden = $('#f-country', picker);
+    const input = $('#f-country-search', picker);
+    const lead = $('#countryLead', picker);
+    const clearBtn = $('#countryClear', picker);
+    const listbox = $('#countryListbox', picker);
+
+    let matches = COUNTRIES;
+    let activeIdx = -1;
+
+    const selectCountry = (code) => {
+      const valid = COUNTRY_SET.has(code) ? code : '';
+      hidden.value = valid;
+      lead.innerHTML = valid ? flagHtml(valid) : '—';
+      input.value = valid ? countryName(valid) : '';
+      clearBtn.hidden = !valid;
+      closeList(false);
+    };
+
+    const renderOptions = (query) => {
+      matches = searchCountries(query);
+      if (!matches.length) {
+        activeIdx = -1;
+        listbox.innerHTML = '<li class="country-empty" role="presentation">no matching country</li>';
+        return;
+      }
+      const selIndex = hidden.value ? matches.findIndex((m) => m.code === hidden.value) : -1;
+      activeIdx = query ? 0 : (selIndex !== -1 ? selIndex : 0);
+      listbox.innerHTML = matches.map((c, i) => `
+        <li class="country-opt${i === activeIdx ? ' is-active' : ''}" id="copt-${c.code}"
+          role="option" data-code="${c.code}" aria-selected="${c.code === hidden.value}">
+          ${flagHtml(c.code)}
+          <span class="country-opt-name">${esc(c.name)}</span>
+          <span class="micro">${c.code}</span>
+        </li>`).join('');
+      syncHighlight();
+    };
+
+    const syncHighlight = () => {
+      const opts = $$('.country-opt', listbox);
+      opts.forEach((o, i) => o.classList.toggle('is-active', i === activeIdx));
+      const cur = opts[activeIdx];
+      if (cur) {
+        input.setAttribute('aria-activedescendant', cur.id);
+        if (cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
+      } else {
+        input.removeAttribute('aria-activedescendant');
+      }
+    };
+
+    const openList = (query = '') => {
+      renderOptions(query);
+      listbox.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+    };
+
+    const closeList = (restore = true) => {
+      const wasOpen = !listbox.hidden;
+      listbox.hidden = true;
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+      if (restore) {
+        const typed = input.value.trim();
+        if (!typed) {
+          selectCountry('');
+        } else {
+          const upper = typed.toUpperCase();
+          const alias = COUNTRY_ALIASES[upper] || (COUNTRY_SET.has(upper) ? upper : '');
+          const exactName = COUNTRIES.find((c) => c.name.toLowerCase() === typed.toLowerCase());
+          if (alias) selectCountry(alias);
+          else if (exactName) selectCountry(exactName.code);
+          else input.value = hidden.value ? countryName(hidden.value) : '';
+        }
+      }
+      return wasOpen;
+    };
+
+    activeCountryClose = () => closeList(true);
+
+    input.addEventListener('focus', () => {
+      openList('');
+      if (input.value && input.select) input.select();
+    });
+    input.addEventListener('click', () => { if (listbox.hidden) openList(''); });
+    input.addEventListener('input', () => {
+      if (!input.value.trim()) {
+        hidden.value = '';
+        lead.innerHTML = '—';
+        clearBtn.hidden = true;
+      }
+      openList(input.value);
+    });
+
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (listbox.hidden) { openList(''); return; }
+        if (matches.length) { activeIdx = (activeIdx + 1) % matches.length; syncHighlight(); }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (listbox.hidden) { openList(''); return; }
+        if (matches.length) { activeIdx = (activeIdx - 1 + matches.length) % matches.length; syncHighlight(); }
+      } else if (e.key === 'Enter' && !listbox.hidden) {
+        e.preventDefault();
+        if (matches[activeIdx]) selectCountry(matches[activeIdx].code);
+        else closeList(true);
+      }
+    });
+
+    input.addEventListener('blur', () => {
+      setTimeout(() => {
+        if (!picker.contains(document.activeElement)) closeList(true);
+      }, 0);
+    });
+
+    listbox.addEventListener('mousedown', (e) => {
+      const opt = e.target.closest('[data-code]');
+      if (!opt) return;
+      e.preventDefault();
+      selectCountry(opt.dataset.code);
+    });
+
+    clearBtn.addEventListener('click', () => {
+      selectCountry('');
+      input.focus();
     });
   }
 
@@ -872,7 +1171,7 @@
       likes: get('likes'),
       favoriteFood: get('favoriteFood'),
       onlineMeta: circle === 'online'
-        ? { username: get('username'), platform: get('platform'), timezone: get('timezone') }
+        ? { username: get('username'), platform: get('platform'), timezone: get('timezone'), country: get('country') }
         : (existing ? existing.onlineMeta : {}),
     });
     if (!person) return fail('name', 'something looks off — please check the fields.');
@@ -963,15 +1262,15 @@
       { name: 'pixelmoth', circle: 'online', ...rel(5), birthYear: 2001,
         description: 'Duo partner since the ranked grind. Insanely good at clutches, terrible at sleeping before 4am.',
         likes: ['valorant', 'lofi', 'cats'], favoriteFood: 'Takoyaki',
-        onlineMeta: { username: 'pixelmoth', platform: 'Discord', timezone: 'UTC+9' } },
+        onlineMeta: { username: 'pixelmoth', platform: 'Discord', timezone: 'UTC+9', country: 'JP' } },
       { name: 'Lena', circle: 'online', ...rel(-20), birthYear: null,
         description: 'Builds absurd redstone machines and explains them with infinite patience.',
         likes: ['minecraft', 'synthwave'], favoriteFood: 'Pierogi',
-        onlineMeta: { username: 'lenacraft', platform: 'Minecraft', timezone: 'CET' } },
+        onlineMeta: { username: 'lenacraft', platform: 'Minecraft', timezone: 'CET', country: 'PL' } },
       { name: 'Oskar', circle: 'online', birthMonth: 7, birthDay: 14, birthYear: 1998,
         description: 'Co-op partner for every survival game released since 2019. Always the one carrying the map.',
         likes: ['survival games', 'metal', 'hiking'], favoriteFood: 'Poutine',
-        onlineMeta: { username: 'oskr', platform: 'Steam', timezone: 'EST' } },
+        onlineMeta: { username: 'oskr', platform: 'Steam', timezone: 'EST', country: 'CA' } },
     ].map(normalizePerson).filter(Boolean);
   }
 
@@ -1054,7 +1353,17 @@
   document.addEventListener('click', (e) => {
     const t = e.target;
 
+    if (activeCountryClose && !t.closest('#countryPicker')) activeCountryClose();
+
     if (t.matches('[data-overlay]')) { closeModal(); return; }
+
+    const countryChip = t.closest('[data-country]');
+    if (countryChip) {
+      const code = countryChip.dataset.country;
+      state.country = state.country === code ? '' : code;
+      renderResults();
+      return;
+    }
 
     const open = t.closest('[data-open]');
     if (open) { openDetail(open.dataset.open); return; }
@@ -1152,11 +1461,15 @@
     }
 
     if (e.key === 'Escape') {
+      if (activeCountryClose && activeCountryClose()) { e.preventDefault(); return; }
       if (modalEl) { e.preventDefault(); closeModal(); return; }
       if (document.body.classList.contains('menu-open')) { setMenu(false); menuBtn()?.focus(); return; }
       if (e.target.id === 'search' && e.target.value) {
         e.target.value = '';
         state.query = '';
+        renderResults();
+      } else if (state.country) {
+        state.country = '';
         renderResults();
       }
       return;
@@ -1186,6 +1499,7 @@
   window.addEventListener('hashchange', () => {
     state.circle = parseHash();
     state.query = '';
+    state.country = '';
     setMenu(false);
     renderPage({ animate: true });
     window.scrollTo({ top: 0 });
@@ -1205,12 +1519,40 @@
     if (e.key === KEYS.theme) applyTheme(null);
   });
 
-  // Roll over at midnight so "today" stays honest.
+  /* ---------- Live 1-second countdown & midnight rollover ---------- */
   let lastDay = startOfToday().getTime();
-  setInterval(() => {
-    const now = startOfToday().getTime();
-    if (now !== lastDay && !modalEl) { lastDay = now; renderPage({ animate: false }); }
-  }, 60000);
+
+  function tickCountdowns() {
+    if (document.hidden) return;
+    const todayTs = startOfToday().getTime();
+    if (todayTs !== lastDay) {
+      lastDay = todayTs;
+      renderPage({ animate: false });
+      if (activeDetailId) openDetail(activeDetailId);
+      return;
+    }
+    const now = Date.now();
+    for (const el of $$('[data-countdown]')) {
+      const target = Number(el.dataset.countdown);
+      if (!Number.isFinite(target)) continue;
+      const parts = splitMs(target - now);
+      if (el.dataset.format === 'compact') {
+        const txt = formatCompact(parts);
+        if (el.textContent !== txt) el.textContent = txt;
+      } else {
+        for (const node of $$('[data-unit]', el)) {
+          const u = node.dataset.unit;
+          const val = u === 'd' ? String(parts.d) : pad2(parts[u]);
+          if (node.textContent !== val) node.textContent = val;
+        }
+      }
+    }
+  }
+
+  setInterval(tickCountdowns, 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) tickCountdowns();
+  });
 
   /* ---------- Pixel-font fallback detection ---------- */
   if (document.fonts && document.fonts.load) {
