@@ -567,6 +567,11 @@ body.menu-open .nav-item { font-size: 15px; padding: 0.45rem 0; }
   color: rgb(var(--bg));
   border-color: transparent;
 }
+.tag--milestone {
+  border-color: rgb(var(--ink));
+  background: rgb(var(--g50));
+  color: rgb(var(--ink));
+}
 .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 
 .pulse {
@@ -1090,6 +1095,12 @@ html.dark .feature:hover { border-color: rgb(var(--g300)); }
   overflow-wrap: anywhere;
 }
 .panel-meta { margin-top: 0.6rem; }
+.panel-badges { margin-top: 0.65rem; }
+.panel-submeta {
+  margin-top: 0.55rem;
+  font: 400 11px/1.5 var(--font-mono);
+  color: rgb(var(--g400));
+}
 .panel .serif { margin-top: 1.25rem; }
 .panel-actions {
   display: flex;

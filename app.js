@@ -25,6 +25,35 @@
     'august', 'september', 'october', 'november', 'december'];
   const MON = MONTHS.map((m) => m.slice(0, 3));
   const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+  const ZODIAC_CUTOFFS = [
+    [19, 'capricorn', 'aquarius'],
+    [18, 'aquarius', 'pisces'],
+    [20, 'pisces', 'aries'],
+    [19, 'aries', 'taurus'],
+    [20, 'taurus', 'gemini'],
+    [20, 'gemini', 'cancer'],
+    [22, 'cancer', 'leo'],
+    [22, 'leo', 'virgo'],
+    [22, 'virgo', 'libra'],
+    [22, 'libra', 'scorpio'],
+    [21, 'scorpio', 'sagittarius'],
+    [21, 'sagittarius', 'capricorn'],
+  ];
+
+  const MILESTONE_NAMES = {
+    1: 'first birthday',
+    10: 'double digits',
+    13: 'teenager',
+    16: 'sweet sixteen',
+    18: 'adulthood',
+    21: 'twenty-one',
+    25: 'quarter century',
+    50: 'half century',
+    75: 'three-quarter century',
+    100: 'centennial',
+  };
 
   const PLATFORMS = ['Discord', 'Roblox', 'Steam', 'Minecraft', 'Twitch', 'Instagram',
     'X / Twitter', 'Reddit', 'TikTok', 'YouTube', 'Xbox', 'PlayStation', 'Valorant'];
@@ -150,6 +179,48 @@
   const countdownLong = (d) => (d === 0 ? 'today' : d === 1 ? 'tomorrow' : `in ${d} days`);
   const countdownShort = (d) => (d === 0 ? 'today' : d === 1 ? 'tmrw' : `${d}d`);
   const shortDate = (p) => `${MON[p.birthMonth - 1]} ${pad2(p.birthDay)}`;
+
+  /* ---------- Zodiac, milestones & birth-date trivia ---------- */
+  function zodiacSign(month, day) {
+    const row = ZODIAC_CUTOFFS[month - 1];
+    if (!row) return '';
+    return day <= row[0] ? row[1] : row[2];
+  }
+
+  function milestoneCallout(p, n) {
+    const t = n.turning;
+    if (t === null || t <= 0) return null;
+    const named = MILESTONE_NAMES[t] || '';
+    const isGolden = t === p.birthDay;
+    const isDecade = t >= 20 && t % 10 === 0;
+    if (named && isGolden) return `turning ${t} · ${named} · golden`;
+    if (named) return `turning ${t} · ${named}`;
+    if (isGolden) return `turning ${t} · golden birthday`;
+    if (isDecade) return `turning ${t}`;
+    return null;
+  }
+
+  function daysSinceLastBirthday(p, today = startOfToday()) {
+    let year = today.getFullYear();
+    let last = occurrenceIn(p, year);
+    if (last > today) last = occurrenceIn(p, year - 1);
+    if (p.birthYear && last.getFullYear() < p.birthYear) return null;
+    const days = Math.round((today - last) / 86400000);
+    if (days <= 0) return null;
+    if (p.birthYear && last.getFullYear() === p.birthYear) {
+      return `${plural(days, 'day')} since birth`;
+    }
+    return `${plural(days, 'day')} since last birthday`;
+  }
+
+  function bornWeekdayLabel(p) {
+    if (!p.birthYear) return null;
+    const d = new Date(p.birthYear, p.birthMonth - 1, p.birthDay);
+    if (d.getFullYear() !== p.birthYear || d.getMonth() !== p.birthMonth - 1 || d.getDate() !== p.birthDay) {
+      return null;
+    }
+    return `born on a ${WEEKDAYS_LONG[d.getDay()]}`;
+  }
 
   /* ---------- Live countdown (days · hours · minutes · seconds) ---------- */
   function splitMs(ms) {
@@ -309,6 +380,7 @@
     const hay = [
       p.name, p.description, p.favoriteFood, ...p.likes, ...onlineBits,
       CIRCLES[p.circle].label, MONTHS[p.birthMonth - 1], MON[p.birthMonth - 1],
+      zodiacSign(p.birthMonth, p.birthDay),
     ].join(' ').toLowerCase();
     return q.split(/\s+/).every((t) => hay.includes(t));
   }
@@ -754,11 +826,19 @@
     const p = byId(id);
     if (!p) return;
     activeDetailId = p.id;
-    const n = nextBirthday(p);
+    const today = startOfToday();
+    const n = nextBirthday(p, today);
+    const zodiac = zodiacSign(p.birthMonth, p.birthDay);
+    const milestone = milestoneCallout(p, n);
     const meta = [
       `${MON[p.birthMonth - 1]} ${p.birthDay}${p.birthYear ? `, ${p.birthYear}` : ''}`,
-      turningLabel(n),
+      milestone ? null : turningLabel(n),
       countdownLong(n.days),
+    ].filter(Boolean).join(' · ');
+
+    const subMeta = [
+      bornWeekdayLabel(p),
+      daysSinceLastBirthday(p, today),
     ].filter(Boolean).join(' · ');
 
     const facts = [];
@@ -797,6 +877,11 @@
       </div>
       <h2 class="panel-title" id="modalTitle">${esc(p.name)}${flagHtml(personCountry(p), 'name-flag')}</h2>
       <p class="micro panel-meta">${esc(meta)}</p>
+      <div class="tags panel-badges">
+        ${zodiac ? `<span class="tag">${esc(zodiac)}</span>` : ''}
+        ${milestone ? `<span class="tag tag--milestone">${esc(milestone)}</span>` : ''}
+      </div>
+      ${subMeta ? `<p class="panel-submeta">${esc(subMeta)}</p>` : ''}
       ${blockTimer(countdownTarget(n), `live countdown for ${p.name}`)}
       <p class="micro cd-caption">${esc(timerCaption)}</p>
       ${p.description ? `<p class="serif">${esc(p.description)}</p>` : ''}
