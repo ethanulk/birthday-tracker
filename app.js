@@ -768,6 +768,8 @@
 
   /* ---------- Modal ---------- */
   let modalEl = null;
+  let closingModalEl = null;
+  let modalCloseTimer = null;
   let lastFocus = null;
   let activeDetailId = null;
   let activeCountryClose = null;
@@ -775,6 +777,14 @@
   const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
   function openModal(inner, { formMode = false, focus = null } = {}) {
+    if (modalCloseTimer) {
+      clearTimeout(modalCloseTimer);
+      modalCloseTimer = null;
+    }
+    if (closingModalEl) {
+      closingModalEl.remove();
+      closingModalEl = null;
+    }
     const root = $('#modalRoot');
     if (!modalEl) {
       lastFocus = document.activeElement;
@@ -801,14 +811,19 @@
     if (!modalEl) return;
     const el = modalEl;
     modalEl = null;
+    closingModalEl = el;
     const done = () => {
+      modalCloseTimer = null;
+      if (closingModalEl === el) closingModalEl = null;
       el.remove();
-      if (!modalEl) document.body.classList.remove('modal-open');
-      if (lastFocus && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true });
+      if (!modalEl) {
+        document.body.classList.remove('modal-open');
+        if (lastFocus && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true });
+      }
     };
     if (reduceMotion.matches) { done(); return; }
     el.classList.add('closing');
-    setTimeout(done, 150);
+    modalCloseTimer = setTimeout(done, 150);
   }
 
   function trapTab(e) {
@@ -858,7 +873,10 @@
       if (om.country) {
         facts.push(['from', `${flagHtml(om.country)} ${esc(countryName(om.country))} <span class="micro">· ${esc(om.country)}</span>`]);
       }
-      if (om.username) facts.push(['username', `@${esc(om.username)}`, true]);
+      if (om.username) {
+        const handle = `@${om.username}`;
+        facts.push(['username', `<button class="copy-btn" type="button" data-copy="${esc(handle)}" title="copy username">${esc(handle)}<span class="micro copy-hint">copy</span></button>`, true]);
+      }
       if (om.platform) facts.push(['platform', esc(om.platform)]);
       if (om.timezone) {
         const t = timeIn(om.timezone);
@@ -926,7 +944,6 @@
       favoriteFood: '', onlineMeta: { username: '', platform: '', timezone: '', country: '' },
     };
     const initCountry = p.onlineMeta.country || '';
-    const thisYear = new Date().getFullYear();
 
     const panel = openModal(`
       <div class="panel-head">
@@ -963,11 +980,11 @@
             </div>
             <div>
               <label class="visually-hidden" for="f-day">day</label>
-              <input class="input" id="f-day" name="birthDay" type="number" inputmode="numeric" min="1" max="31" placeholder="day" value="${esc(p.birthDay)}">
+              <input class="input" id="f-day" name="birthDay" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" autocomplete="off" placeholder="day" value="${esc(p.birthDay)}">
             </div>
             <div>
               <label class="visually-hidden" for="f-year">year (optional)</label>
-              <input class="input" id="f-year" name="birthYear" type="number" inputmode="numeric" min="1900" max="${thisYear}" placeholder="year?" value="${esc(p.birthYear ?? '')}">
+              <input class="input" id="f-year" name="birthYear" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="year?" value="${esc(p.birthYear ?? '')}">
             </div>
           </div>
           <span class="hint">year is optional — used only to show age.</span>
@@ -1039,26 +1056,23 @@
       </form>`, { formMode: true });
 
     const form = $('#personForm', panel);
-    const month = $('#f-month', form);
     const day = $('#f-day', form);
     const year = $('#f-year', form);
     const likesInput = $('#f-likes', form);
     const likesPreview = $('#likesPreview', form);
 
-    const syncDayMax = () => {
-      const m = parseInt(month.value, 10);
-      const y = parseInt(year.value, 10);
-      day.max = m ? daysInMonth(m, Number.isFinite(y) ? y : null) : 31;
+    const sanitizeDigits = (el) => {
+      const clean = el.value.replace(/\D+/g, '');
+      if (el.value !== clean) el.value = clean;
     };
     const syncLikesPreview = () => {
       likesPreview.innerHTML = parseLikes(likesInput.value)
         .map((l) => `<span class="tag">${esc(l)}</span>`).join('');
     };
 
-    month.addEventListener('change', syncDayMax);
-    year.addEventListener('input', syncDayMax);
+    day.addEventListener('input', () => sanitizeDigits(day));
+    year.addEventListener('input', () => sanitizeDigits(year));
     likesInput.addEventListener('input', syncLikesPreview);
-    syncDayMax();
     syncLikesPreview();
     initCountryPicker(form);
 
@@ -1257,7 +1271,7 @@
       favoriteFood: get('favoriteFood'),
       onlineMeta: circle === 'online'
         ? { username: get('username'), platform: get('platform'), timezone: get('timezone'), country: get('country') }
-        : (existing ? existing.onlineMeta : {}),
+        : {},
     });
     if (!person) return fail('name', 'something looks off — please check the fields.');
 
@@ -1270,6 +1284,10 @@
 
   /* ---------- Import / export ---------- */
   function exportData() {
+    if (!state.people.length) {
+      toast('nothing to export yet');
+      return;
+    }
     const payload = {
       app: 'birthday-tracker',
       version: VERSION,
@@ -1424,6 +1442,33 @@
     }
   }
 
+  /* ---------- Clipboard ---------- */
+  function copyText(text) {
+    const done = (ok) => toast(ok ? `copied ${text}` : 'could not copy');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => done(true), () => done(fallbackCopy(text)));
+    } else {
+      done(fallbackCopy(text));
+    }
+  }
+
+  function fallbackCopy(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
   /* ---------- Toast ---------- */
   let toastTimer = null;
   function toast(message) {
@@ -1449,6 +1494,9 @@
       renderResults();
       return;
     }
+
+    const copyBtn = t.closest('[data-copy]');
+    if (copyBtn) { copyText(copyBtn.dataset.copy); return; }
 
     const open = t.closest('[data-open]');
     if (open) { openDetail(open.dataset.open); return; }
