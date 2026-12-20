@@ -475,6 +475,14 @@ body.menu-open .nav-item { font-size: 15px; padding: 0.45rem 0; }
   justify-content: space-between;
   gap: 1rem;
 }
+.page-head-top .link-btn {
+  padding: 0.25rem 0.55rem;
+  margin: -0.25rem -0.55rem;
+  border-radius: var(--r-xs);
+  background: rgb(var(--bg) / 0.88);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
 .page-head .page-title { margin: 0.9rem 0 1rem; }
 .lede {
   max-width: 36rem;
@@ -497,8 +505,8 @@ body.menu-open .nav-item { font-size: 15px; padding: 0.45rem 0; }
   right: -1rem;
   width: min(26rem, 85vw);
   height: 16rem;
-  -webkit-mask-image: radial-gradient(ellipse 100% 100% at 100% 0%, #000 0%, rgb(0 0 0 / 0.45) 35%, transparent 72%);
-  mask-image: radial-gradient(ellipse 100% 100% at 100% 0%, #000 0%, rgb(0 0 0 / 0.45) 35%, transparent 72%);
+  -webkit-mask-image: radial-gradient(ellipse 100% 100% at 100% 0%, rgb(0 0 0 / 0.72) 0%, rgb(0 0 0 / 0.36) 38%, transparent 72%);
+  mask-image: radial-gradient(ellipse 100% 100% at 100% 0%, rgb(0 0 0 / 0.72) 0%, rgb(0 0 0 / 0.36) 38%, transparent 72%);
 }
 @media (min-width: 1024px) {
   .halftone-corner { top: -4.5rem; right: -1.5rem; }
@@ -1274,6 +1282,10 @@ textarea.input { min-height: 5.25rem; resize: vertical; line-height: 1.55; }
   border-radius: var(--r-sm);
   background: rgb(var(--bg));
   box-shadow: var(--shadow-hover);
+}
+.country-list--up {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 .country-list[hidden] { display: none; }
 .country-opt {

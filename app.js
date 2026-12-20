@@ -290,13 +290,16 @@
     const circle = CIRCLES[r.circle] ? r.circle : null;
     const birthMonth = parseInt(r.birthMonth, 10);
     const birthDay = parseInt(r.birthDay, 10);
-    let birthYear = (r.birthYear === null || r.birthYear === undefined || r.birthYear === '')
-      ? null : parseInt(r.birthYear, 10);
-    if (!Number.isFinite(birthYear)) birthYear = null;
+    const today = startOfToday();
+    const thisYear = today.getFullYear();
+    const hasYear = !(r.birthYear === null || r.birthYear === undefined || r.birthYear === '');
+    const birthYear = hasYear ? Number(r.birthYear) : null;
 
     if (!name || !circle) return null;
+    if (hasYear && (!Number.isInteger(birthYear) || birthYear < 1900 || birthYear > thisYear)) return null;
     if (!(birthMonth >= 1 && birthMonth <= 12)) return null;
     if (!(birthDay >= 1 && birthDay <= daysInMonth(birthMonth, birthYear))) return null;
+    if (birthYear !== null && new Date(birthYear, birthMonth - 1, birthDay) > today) return null;
 
     const likes = parseLikes(r.likes);
     const om = (r.onlineMeta && typeof r.onlineMeta === 'object') ? r.onlineMeta : {};
@@ -773,6 +776,9 @@
   let lastFocus = null;
   let activeDetailId = null;
   let activeCountryClose = null;
+  let formDirty = false;
+  let discardArmed = false;
+  let overlayDown = false;
 
   const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
@@ -808,6 +814,8 @@
   function closeModal() {
     activeDetailId = null;
     activeCountryClose = null;
+    formDirty = false;
+    discardArmed = false;
     if (!modalEl) return;
     const el = modalEl;
     modalEl = null;
@@ -824,6 +832,19 @@
     if (reduceMotion.matches) { done(); return; }
     el.classList.add('closing');
     modalCloseTimer = setTimeout(done, 150);
+  }
+
+  function requestCloseModal(onDiscard = closeModal) {
+    if (modalEl && $('#personForm', modalEl) && formDirty && !discardArmed) {
+      discardArmed = true;
+      const err = $('#formError', modalEl);
+      if (err) err.textContent = 'unsaved changes — press esc or cancel again to discard.';
+      return false;
+    }
+    formDirty = false;
+    discardArmed = false;
+    onDiscard();
+    return true;
   }
 
   function trapTab(e) {
@@ -886,7 +907,7 @@
 
     const timerCaption = n.days === 0
       ? 'left in birthday today'
-      : `until ${MON[p.birthMonth - 1]} ${pad2(p.birthDay)} · 00:00`;
+      : `until ${MON[n.date.getMonth()]} ${pad2(n.date.getDate())} · 00:00`;
 
     openModal(`
       <div class="panel-head">
@@ -1009,25 +1030,23 @@
         <fieldset class="field online-fields" id="onlineFields"${p.circle === 'online' ? '' : ' hidden'}>
           <legend class="visually-hidden">online details</legend>
           <span class="micro">online details</span>
-          <div class="field-row-2">
-            <div class="field">
-              <label class="micro field-label" for="f-user">username</label>
-              <input class="input" id="f-user" name="username" maxlength="60" autocomplete="off" value="${esc(p.onlineMeta.username)}" placeholder="@handle">
-            </div>
-            <div class="field">
-              <label class="micro field-label" for="f-country-search">country / flag</label>
-              <div class="country-picker" id="countryPicker">
-                <input type="hidden" name="country" id="f-country" value="${esc(initCountry)}">
-                <div class="country-box">
-                  <span class="country-lead" id="countryLead" aria-hidden="true">${initCountry ? flagHtml(initCountry) : '—'}</span>
-                  <input class="country-input" id="f-country-search" type="text" role="combobox"
-                    aria-autocomplete="list" aria-expanded="false" aria-controls="countryListbox"
-                    autocomplete="off" spellcheck="false" placeholder="country or code…"
-                    value="${esc(initCountry ? countryName(initCountry) : '')}">
-                  <button class="country-clear" id="countryClear" type="button" aria-label="clear country"${initCountry ? '' : ' hidden'}>×</button>
-                </div>
-                <ul class="country-list" id="countryListbox" role="listbox" hidden></ul>
+          <div class="field">
+            <label class="micro field-label" for="f-user">username</label>
+            <input class="input" id="f-user" name="username" maxlength="60" autocomplete="off" value="${esc(p.onlineMeta.username)}" placeholder="@handle">
+          </div>
+          <div class="field">
+            <label class="micro field-label" for="f-country-search">country / flag</label>
+            <div class="country-picker" id="countryPicker">
+              <input type="hidden" name="country" id="f-country" value="${esc(initCountry)}">
+              <div class="country-box">
+                <span class="country-lead" id="countryLead" aria-hidden="true">${initCountry ? flagHtml(initCountry) : '—'}</span>
+                <input class="country-input" id="f-country-search" type="text" role="combobox"
+                  aria-autocomplete="list" aria-expanded="false" aria-controls="countryListbox"
+                  autocomplete="off" spellcheck="false" placeholder="country or code…"
+                  value="${esc(initCountry ? countryName(initCountry) : '')}">
+                <button class="country-clear" id="countryClear" type="button" aria-label="clear country"${initCountry ? '' : ' hidden'}>×</button>
               </div>
+              <ul class="country-list" id="countryListbox" role="listbox" hidden></ul>
             </div>
           </div>
           <div class="field-row-2">
@@ -1070,13 +1089,25 @@
         .map((l) => `<span class="tag">${esc(l)}</span>`).join('');
     };
 
+    formDirty = false;
+    discardArmed = false;
+
+    const markDirty = () => {
+      formDirty = true;
+      if (discardArmed) {
+        discardArmed = false;
+        $('#formError', form).textContent = '';
+      }
+    };
+
     day.addEventListener('input', () => sanitizeDigits(day));
     year.addEventListener('input', () => sanitizeDigits(year));
     likesInput.addEventListener('input', syncLikesPreview);
     syncLikesPreview();
-    initCountryPicker(form);
+    initCountryPicker(form, markDirty);
 
     form.addEventListener('change', (e) => {
+      markDirty();
       if (e.target.name === 'circle') {
         const isOnline = e.target.value === 'online';
         $('#onlineFields', form).hidden = !isOnline;
@@ -1084,6 +1115,7 @@
       }
     });
     form.addEventListener('input', (e) => {
+      markDirty();
       if (e.target.getAttribute('aria-invalid') === 'true') {
         e.target.removeAttribute('aria-invalid');
         $('#formError', form).textContent = '';
@@ -1095,8 +1127,9 @@
     });
   }
 
-  function initCountryPicker(form) {
+  function initCountryPicker(form, onChange = () => {}) {
     const picker = $('#countryPicker', form);
+    const box = $('.country-box', picker);
     const hidden = $('#f-country', picker);
     const input = $('#f-country-search', picker);
     const lead = $('#countryLead', picker);
@@ -1108,10 +1141,12 @@
 
     const selectCountry = (code) => {
       const valid = COUNTRY_SET.has(code) ? code : '';
+      const changed = hidden.value !== valid;
       hidden.value = valid;
       lead.innerHTML = valid ? flagHtml(valid) : '—';
       input.value = valid ? countryName(valid) : '';
       clearBtn.hidden = !valid;
+      if (changed) onChange();
       closeList(false);
     };
 
@@ -1148,8 +1183,15 @@
 
     const openList = (query = '') => {
       renderOptions(query);
+      const rect = box.getBoundingClientRect();
+      const spaceBelow = innerHeight - rect.bottom;
+      const spaceAbove = rect.top;
+      listbox.classList.toggle('country-list--up', spaceBelow < 210 && spaceAbove > spaceBelow);
       listbox.hidden = false;
       input.setAttribute('aria-expanded', 'true');
+      if (spaceBelow < 210 && spaceAbove < 210 && listbox.scrollIntoView) {
+        listbox.scrollIntoView({ block: 'nearest' });
+      }
     };
 
     const closeList = (restore = true) => {
@@ -1480,12 +1522,22 @@
   }
 
   /* ---------- Events ---------- */
+  document.addEventListener('mousedown', (e) => {
+    overlayDown = Boolean(e.target && e.target.matches && e.target.matches('[data-overlay]'));
+  });
+
   document.addEventListener('click', (e) => {
     const t = e.target;
 
     if (activeCountryClose && !t.closest('#countryPicker')) activeCountryClose();
 
-    if (t.matches('[data-overlay]')) { closeModal(); return; }
+    if (t.matches('[data-overlay]')) {
+      const shouldClose = overlayDown;
+      overlayDown = false;
+      if (shouldClose) requestCloseModal();
+      return;
+    }
+    overlayDown = false;
 
     const countryChip = t.closest('[data-country]');
     if (countryChip) {
@@ -1540,7 +1592,7 @@
     switch (action.dataset.action) {
       case 'add': setMenu(false); openForm(); break;
       case 'edit': openForm(id); break;
-      case 'open': openDetail(id); break;
+      case 'open': requestCloseModal(() => openDetail(id)); break;
       case 'delete': confirmDelete(id); break;
       case 'confirm-delete': {
         const p = byId(id);
@@ -1550,7 +1602,7 @@
         if (p) toast(`${p.name} removed`);
         break;
       }
-      case 'close': closeModal(); break;
+      case 'close': requestCloseModal(); break;
       case 'menu': setMenu(!document.body.classList.contains('menu-open')); break;
       case 'export': setMenu(false); exportData(); break;
       case 'import': setMenu(false); $('#importFile').click(); break;
@@ -1595,7 +1647,7 @@
 
     if (e.key === 'Escape') {
       if (activeCountryClose && activeCountryClose()) { e.preventDefault(); return; }
-      if (modalEl) { e.preventDefault(); closeModal(); return; }
+      if (modalEl) { e.preventDefault(); requestCloseModal(); return; }
       if (document.body.classList.contains('menu-open')) { setMenu(false); menuBtn()?.focus(); return; }
       if (e.target.id === 'search' && e.target.value) {
         e.target.value = '';
