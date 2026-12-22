@@ -1,18 +1,21 @@
 /* ==========================================================================
-   birthdays — v1.1.0
+   birthdays — v1.2.0
    Local-first birthday tracker. Vanilla JS, data persisted in localStorage.
    ========================================================================== */
 (() => {
   'use strict';
 
   /* ---------- Constants ---------- */
-  const VERSION = '1.1.0';
+  const VERSION = '1.2.0';
+  const BACKUP_STALE_DAYS = 14;
   const KEYS = {
     people: 'bt:people:v1',
     theme: 'bt:theme',
     view: 'bt:view',
     sort: 'bt:sort',
     tzMode: 'bt:tzMode',
+    lastExportAt: 'bt:lastExportAt',
+    lastModifiedAt: 'bt:lastModifiedAt',
   };
 
   const CIRCLES = {
@@ -213,6 +216,48 @@
   let storageAvailable = probeStorage();
   let corruptedRaw = null;
 
+  function parseIsoMs(raw) {
+    if (!raw) return null;
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? ms : null;
+  }
+
+  function updateBackupStatus() {
+    const el = $('#backupStatus');
+    if (!el) return;
+    if (!storageAvailable || corruptedRaw !== null || !state || !state.people.length) {
+      el.hidden = true;
+      el.classList.remove('is-nudge');
+      el.textContent = '';
+      return;
+    }
+    const lastExportMs = parseIsoMs(store.get(KEYS.lastExportAt));
+    const lastModMs = parseIsoMs(store.get(KEYS.lastModifiedAt));
+    const ageDays = lastExportMs !== null
+      ? Math.max(0, Math.floor((Date.now() - lastExportMs) / 86400000))
+      : null;
+    const changed = lastExportMs === null || (lastModMs !== null && lastModMs > lastExportMs);
+    const stale = ageDays !== null && ageDays >= BACKUP_STALE_DAYS;
+
+    el.hidden = false;
+    if (lastExportMs === null) {
+      el.classList.add('is-nudge');
+      el.innerHTML = 'not backed up · <button class="backup-link" type="button" data-action="export">export ↗</button>';
+    } else if (changed && stale) {
+      el.classList.add('is-nudge');
+      el.innerHTML = `backup ${ageDays}d ago · <button class="backup-link" type="button" data-action="export">export ↗</button>`;
+    } else if (changed) {
+      el.classList.add('is-nudge');
+      el.innerHTML = 'unsaved backup · <button class="backup-link" type="button" data-action="export">export ↗</button>';
+    } else if (stale) {
+      el.classList.remove('is-nudge');
+      el.innerHTML = `backed up ${ageDays}d ago · <button class="backup-link" type="button" data-action="export">export ↗</button>`;
+    } else {
+      el.classList.remove('is-nudge');
+      el.textContent = ageDays === 0 ? 'backed up today' : `backed up ${ageDays}d ago`;
+    }
+  }
+
   function updateStorageStatus() {
     const status = $('#storageStatus');
     const wrap = $('#storageStatusWrap');
@@ -227,6 +272,7 @@
       status.textContent = 'saved locally';
       if (wrap) wrap.classList.remove('is-warn');
     }
+    updateBackupStatus();
   }
 
   /* ---------- Dates & IANA Timezones ---------- */
@@ -455,6 +501,30 @@
       .slice(0, 24);
   }
 
+  function parseGiftIdeas(input) {
+    if (input === null || input === undefined) return [];
+    const raw = Array.isArray(input)
+      ? input.map((item) => (typeof item === 'string' ? item : (item && typeof item.text === 'string' ? item.text : '')))
+      : String(input).split(/[\r\n,]+/);
+    const seen = new Set();
+    return raw
+      .map((s) => String(s).trim().slice(0, 80))
+      .filter((s) => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase()))
+      .slice(0, 20);
+  }
+
+  function parseWishedYear(raw) {
+    if (raw === null || raw === undefined || raw === '') return null;
+    const y = typeof raw === 'number' ? raw : parseInt(String(raw).trim(), 10);
+    return Number.isInteger(y) && y >= 1900 && y <= 2999 ? y : null;
+  }
+
+  const personGiftIdeas = (p) => (p && Array.isArray(p.giftIdeas) ? p.giftIdeas : []);
+  const personWishedYear = (p) => (p && Number.isInteger(p.wishedYear) ? p.wishedYear : null);
+  const currentYearFor = (p, now = new Date()) => todayYmd(now, activeTimeZone(p)).year;
+  const isWishedThisYear = (p, now = new Date()) => personWishedYear(p) === currentYearFor(p, now);
+  const clonePerson = (p) => (typeof structuredClone === 'function' ? structuredClone(p) : JSON.parse(JSON.stringify(p)));
+
   function normalizePerson(r, { strict = true } = {}) {
     if (!r || typeof r !== 'object') return null;
     const name = String(r.name ?? '').trim().slice(0, 80);
@@ -482,6 +552,8 @@
     }
 
     const likes = parseLikes(r.likes);
+    const giftIdeas = parseGiftIdeas(r.giftIdeas);
+    const wishedYear = parseWishedYear(r.wishedYear);
     const om = (r.onlineMeta && typeof r.onlineMeta === 'object') ? r.onlineMeta : {};
     const country = String(om.country ?? '').trim().toUpperCase();
     const normalizedMeta = {
@@ -492,7 +564,7 @@
       country: COUNTRY_SET.has(country) ? country : '',
     };
 
-    return {
+    const out = {
       ...r,
       id: typeof r.id === 'string' && r.id ? r.id : uid(),
       name,
@@ -505,6 +577,11 @@
       favoriteFood: String(r.favoriteFood ?? '').trim().slice(0, 80),
       onlineMeta: normalizedMeta,
     };
+    if (giftIdeas.length) out.giftIdeas = giftIdeas;
+    else delete out.giftIdeas;
+    if (wishedYear !== null) out.wishedYear = wishedYear;
+    else delete out.wishedYear;
+    return out;
   }
 
   function loadPeople() {
@@ -538,6 +615,7 @@
     }
     const ok = store.set(KEYS.people, JSON.stringify(state.people));
     storageAvailable = ok;
+    if (ok) store.set(KEYS.lastModifiedAt, new Date().toISOString());
     updateStorageStatus();
     if (!ok) toast('could not save — storage unavailable');
     return ok;
@@ -584,7 +662,7 @@
         personTimeZone(p), p.onlineMeta.country, countryName(p.onlineMeta.country)]
       : [];
     const hay = [
-      p.name, p.description, p.favoriteFood, ...p.likes, ...onlineBits,
+      p.name, p.description, p.favoriteFood, ...p.likes, ...personGiftIdeas(p), ...onlineBits,
       CIRCLES[p.circle].label, MONTHS[p.birthMonth - 1], MON[p.birthMonth - 1],
       zodiacSign(p.birthMonth, p.birthDay),
     ].join(' ').toLowerCase();
@@ -740,10 +818,14 @@
             ${todays.map(({ p, n }, idx) => {
               const online = onlineInline(p);
               const meta = [CIRCLES[p.circle].label, turningLabel(n), online].filter(Boolean).join(' · ');
+              const wished = isWishedThisYear(p, now);
               return `
               <article class="feature">
                 <div class="feature-body">
-                  <span class="tag${idx === 0 ? ' tag--invert' : ''}">happy birthday</span>
+                  <div class="tags">
+                    <span class="tag${idx === 0 ? ' tag--invert' : ''}">happy birthday</span>
+                    ${wished ? '<span class="tag">✓ wished</span>' : ''}
+                  </div>
                   <h3 class="feature-name">
                     <button class="stretch-btn" type="button" data-open="${esc(p.id)}">${esc(p.name)}${flagHtml(personCountry(p), 'name-flag')}</button>
                   </h3>
@@ -781,6 +863,7 @@
                 const turn = turningLabel(n);
                 const loud = loudAvailable && idx === 0;
                 const cc = personCountry(p);
+                const wished = isWishedThisYear(p, now);
                 const footTag = state.circle === 'all'
                   ? circleTag(p)
                   : (cc
@@ -788,6 +871,7 @@
                     : (p.circle === 'online' && p.onlineMeta.platform
                       ? `<span class="tag">${esc(p.onlineMeta.platform)}</span>`
                       : (p.likes[0] ? `<span class="tag">${esc(p.likes[0])}</span>` : '')));
+                const footTags = [footTag, wished ? '<span class="tag">✓ wished</span>' : ''].filter(Boolean).join('');
                 return `
                 <article class="card">
                   <div class="card-top">
@@ -803,7 +887,7 @@
                       ? `<span class="pulse" aria-hidden="true"></span>${compactTimer(countdownTarget(n), `countdown to ${p.name}'s birthday`)}`
                       : calmTimer(countdownTarget(n), `countdown to ${p.name}'s birthday`)}
                   </div>
-                  ${footTag ? `<div class="card-foot">${footTag}</div>` : ''}
+                  ${footTags ? `<div class="card-foot tags">${footTags}</div>` : ''}
                 </article>`;
               }).join('')}
             </div>
@@ -907,9 +991,11 @@
     box.innerHTML = `<ul class="list">${list.map(({ p, n }) => {
       const turn = turningLabel(n);
       const online = onlineInline(p);
+      const wished = isWishedThisYear(p, now);
       const metaBits = [
         showCircle ? CIRCLES[p.circle].title : null,
         turn,
+        wished ? '✓ wished' : null,
         online || null,
       ].filter(Boolean);
       const hasFoot = p.likes.length > 0 || Boolean(p.favoriteFood);
@@ -1134,6 +1220,9 @@
     const now = new Date();
     const resolvedTz = personTimeZone(p);
     const n = nextBirthday(p, now);
+    const curYear = currentYearFor(p, now);
+    const wished = isWishedThisYear(p, now);
+    const gifts = personGiftIdeas(p);
     const zodiac = zodiacSign(p.birthMonth, p.birthDay);
     const milestone = milestoneCallout(p, n);
     const meta = [
@@ -1152,6 +1241,9 @@
       facts.push(['likes', `<div class="tags">${p.likes.map((l) => `<span class="tag">${esc(l)}</span>`).join('')}</div>`]);
     }
     if (p.favoriteFood) facts.push(['favorite food', esc(p.favoriteFood)]);
+    if (gifts.length) {
+      facts.push(['gift ideas', `<ul class="gift-list">${gifts.map((g) => `<li>${esc(g)}</li>`).join('')}</ul>`]);
+    }
     if (p.birthYear) {
       const age = Math.max(0, n.days === 0 ? n.turning : n.turning - 1);
       facts.push(['age', `${age} <span class="micro sub">born ${p.birthYear}</span>`]);
@@ -1172,7 +1264,7 @@
       const tzDisplay = resolvedTz || om.timezone;
       if (tzDisplay) {
         const t = timeIn(tzDisplay);
-        facts.push(['timezone', `${esc(tzDisplay)}${t ? `<span class="micro sub">their time · ${esc(t)}</span>` : ''}`, true]);
+        facts.push(['timezone', `${esc(tzDisplay)}${t ? `<span class="micro sub">their time · <span data-live-clock="${esc(tzDisplay)}">${esc(t)}</span></span>` : ''}`, true]);
       }
     }
 
@@ -1201,6 +1293,7 @@
       <div class="tags panel-badges">
         ${zodiac ? `<span class="tag">${esc(zodiac)}</span>` : ''}
         ${milestone ? `<span class="tag tag--milestone">${esc(milestone)}</span>` : ''}
+        <button class="tag tag-btn${wished ? ' is-active' : ''}" type="button" data-action="toggle-wished" data-id="${esc(p.id)}" aria-pressed="${wished}">${wished ? `✓ wished ${curYear}` : `mark wished · ${curYear}`}</button>
       </div>
       ${subMeta ? `<p class="panel-submeta">${esc(subMeta)}</p>` : ''}
       ${blockTimer(countdownTarget(n), `live countdown for ${p.name}`)}
@@ -1211,6 +1304,7 @@
       <div class="panel-actions">
         <button class="link-btn" type="button" data-action="delete" data-id="${esc(p.id)}">delete</button>
         <div class="right">
+          <button class="link-btn" type="button" data-action="export-ics-person" data-id="${esc(p.id)}">export .ics</button>
           <button class="btn btn-primary" type="button" data-action="edit" data-id="${esc(p.id)}">edit</button>
         </div>
       </div>`, { focus });
@@ -1247,6 +1341,8 @@
       favoriteFood: '', onlineMeta: { username: '', platform: '', timezone: '', country: '' },
     };
     const initCountry = p.onlineMeta.country || '';
+    const formYear = existing ? currentYearFor(existing) : new Date().getFullYear();
+    const wishedChecked = existing ? isWishedThisYear(existing) : false;
 
     const panel = openModal(`
       <div class="panel-head">
@@ -1309,6 +1405,18 @@
           <input class="input" id="f-food" name="favoriteFood" maxlength="80" autocomplete="off" value="${esc(p.favoriteFood)}" placeholder="ramen">
         </div>
 
+        <div class="field">
+          <label class="micro field-label" for="f-gifts">gift ideas <span class="opt">· optional · one per line or comma</span></label>
+          <textarea class="input input--sm" id="f-gifts" name="giftIdeas" maxlength="600" placeholder="matcha whisk, film roll…">${esc(personGiftIdeas(p).join('\n'))}</textarea>
+        </div>
+
+        <div class="field">
+          <label class="check-row">
+            <input type="checkbox" id="f-wished" name="wishedThisYear" value="1"${wishedChecked ? ' checked' : ''}>
+            <span class="micro">wished in ${formYear}</span>
+          </label>
+        </div>
+
         <fieldset class="field online-fields" id="onlineFields"${p.circle === 'online' ? '' : ' hidden'}>
           <legend class="visually-hidden">online details</legend>
           <span class="micro">online details</span>
@@ -1341,6 +1449,7 @@
               <input class="input" id="f-tz" name="timezone" list="tzList" maxlength="40" autocomplete="off" value="${esc(p.onlineMeta.timezone)}" placeholder="Asia/Manila">
             </div>
           </div>
+          <p class="hint tz-preview" id="tzPreview" aria-live="polite"></p>
           <datalist id="platformList">${PLATFORMS.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
           <datalist id="tzList">${IANA_ZONES.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
         </fieldset>
@@ -1360,6 +1469,9 @@
     const year = $('#f-year', form);
     const likesInput = $('#f-likes', form);
     const likesPreview = $('#likesPreview', form);
+    const tzInput = $('#f-tz', form);
+    const countryInput = $('#f-country', form);
+    const tzPreview = $('#tzPreview', form);
 
     const sanitizeDigits = (el) => {
       const clean = el.value.replace(/\D+/g, '');
@@ -1368,6 +1480,40 @@
     const syncLikesPreview = () => {
       likesPreview.innerHTML = parseLikes(likesInput.value)
         .map((l) => `<span class="tag">${esc(l)}</span>`).join('');
+    };
+    const updateTzPreview = () => {
+      if (!tzPreview) return;
+      const raw = tzInput ? tzInput.value.trim() : '';
+      const cc = countryInput ? countryInput.value.trim().toUpperCase() : '';
+      const fallbackTz = cc && COUNTRY_TZ[cc] && isValidIana(COUNTRY_TZ[cc]) ? COUNTRY_TZ[cc] : '';
+      tzPreview.classList.remove('is-warn');
+
+      if (raw && isValidIana(raw)) {
+        const t = timeIn(raw);
+        tzPreview.innerHTML = t
+          ? `their time · <span data-live-clock="${esc(raw)}">${esc(t)}</span>`
+          : '';
+        return;
+      }
+      if (raw) {
+        const t = timeIn(raw);
+        tzPreview.classList.add('is-warn');
+        if (t) {
+          tzPreview.innerHTML = `clock · <span data-live-clock="${esc(raw)}">${esc(t)}</span> · use iana zone for dst countdowns`;
+        } else if (fallbackTz) {
+          const ft = timeIn(fallbackTz);
+          tzPreview.innerHTML = `unrecognized zone — countdowns use ${esc(fallbackTz)}${ft ? ` (<span data-live-clock="${esc(fallbackTz)}">${esc(ft)}</span>)` : ''}`;
+        } else {
+          tzPreview.textContent = 'unrecognized timezone — try an iana zone like Asia/Manila';
+        }
+        return;
+      }
+      if (fallbackTz) {
+        const ft = timeIn(fallbackTz);
+        tzPreview.innerHTML = `default · ${esc(fallbackTz)}${ft ? ` · <span data-live-clock="${esc(fallbackTz)}">${esc(ft)}</span>` : ''}`;
+        return;
+      }
+      tzPreview.textContent = '';
     };
 
     formDirty = false;
@@ -1384,8 +1530,13 @@
     day.addEventListener('input', () => sanitizeDigits(day));
     year.addEventListener('input', () => sanitizeDigits(year));
     likesInput.addEventListener('input', syncLikesPreview);
+    if (tzInput) {
+      tzInput.addEventListener('input', updateTzPreview);
+      tzInput.addEventListener('change', updateTzPreview);
+    }
     syncLikesPreview();
-    initCountryPicker(form, markDirty);
+    initCountryPicker(form, () => { markDirty(); updateTzPreview(); });
+    updateTzPreview();
 
     form.addEventListener('change', (e) => {
       markDirty();
@@ -1597,6 +1748,14 @@
     }
     if (y && new Date(y, m - 1, d) > today) return fail('birthDay', 'that date is in the future.');
 
+    const nextOnlineMeta = circle === 'online'
+      ? {
+        ...(existing && existing.onlineMeta ? existing.onlineMeta : {}),
+        username: get('username'), platform: get('platform'), timezone: get('timezone'), country: get('country'),
+      }
+      : {};
+    const wishedChecked = Boolean(fd.get('wishedThisYear'));
+    const targetYear = currentYearFor({ circle, onlineMeta: nextOnlineMeta }, new Date());
     const person = normalizePerson({
       ...(existing || {}),
       id: existing ? existing.id : uid(),
@@ -1605,12 +1764,9 @@
       description: get('description'),
       likes: get('likes'),
       favoriteFood: get('favoriteFood'),
-      onlineMeta: circle === 'online'
-        ? {
-          ...(existing && existing.onlineMeta ? existing.onlineMeta : {}),
-          username: get('username'), platform: get('platform'), timezone: get('timezone'), country: get('country'),
-        }
-        : {},
+      giftIdeas: get('giftIdeas'),
+      wishedYear: wishedChecked ? targetYear : null,
+      onlineMeta: nextOnlineMeta,
     });
     if (!person) return fail('name', 'something looks off — please check the fields.');
 
@@ -1627,10 +1783,11 @@
       toast('nothing to export yet');
       return;
     }
+    const exportedAt = new Date().toISOString();
     const payload = {
       app: 'birthday-tracker',
       version: VERSION,
-      exportedAt: new Date().toISOString(),
+      exportedAt,
       people: state.people,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -1643,7 +1800,147 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    store.set(KEYS.lastExportAt, exportedAt);
+    updateBackupStatus();
     toast(`exported ${plural(state.people.length, 'person', 'people')}`);
+  }
+
+  function icsEscape(v) {
+    return String(v ?? '')
+      .replace(/\\/g, '\\\\')
+      .replace(/\r\n|\r|\n/g, '\\n')
+      .replace(/;/g, '\\;')
+      .replace(/,/g, '\\,');
+  }
+
+  const utf8Encoder = typeof TextEncoder === 'function' ? new TextEncoder() : null;
+
+  // RFC 5545 line folding: max 75 UTF-8 octets per line, continued with CRLF + single space.
+  function foldIcsLine(line) {
+    const byteLen = (s) => (utf8Encoder ? utf8Encoder.encode(s).length : s.length);
+    if (byteLen(line) <= 75) return line;
+    const out = [];
+    let cur = '';
+    let limit = 75;
+    for (const ch of line) {
+      if (byteLen(cur + ch) > limit) {
+        out.push(cur);
+        cur = ' ' + ch;
+        limit = 75;
+      } else {
+        cur += ch;
+      }
+    }
+    if (cur) out.push(cur);
+    return out.join('\r\n');
+  }
+
+  function formatIcsDate(year, month, day) {
+    return `${year}${pad2(month)}${pad2(day)}`;
+  }
+
+  function formatIcsNextDay(year, month, day) {
+    const d = new Date(Date.UTC(year, month - 1, day + 1));
+    return formatIcsDate(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  }
+
+  function formatIcsStamp(date) {
+    return `${date.getUTCFullYear()}${pad2(date.getUTCMonth() + 1)}${pad2(date.getUTCDate())}T${pad2(date.getUTCHours())}${pad2(date.getUTCMinutes())}${pad2(date.getUTCSeconds())}Z`;
+  }
+
+  function buildIcsEvent(p, now, stamp) {
+    const n = nextBirthday(p, now, null);
+    const isLeapBirthday = p.birthMonth === 2 && p.birthDay === 29;
+    const dtStart = formatIcsDate(n.year, n.month, n.day);
+    const dtEnd = formatIcsNextDay(n.year, n.month, n.day);
+    // Feb 29 uses BYMONTH=2;BYMONTHDAY=-1 (last day of Feb: Feb 29 in leap years, Feb 28 in common years).
+    const rrule = isLeapBirthday
+      ? 'RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1'
+      : 'RRULE:FREQ=YEARLY';
+    const uidSafe = String(p.id).replace(/[^A-Za-z0-9._-]/g, '_');
+
+    const descParts = [`Circle: ${CIRCLES[p.circle].label}`];
+    if (p.birthYear) descParts.push(`Born: ${p.birthYear}`);
+    if (isLeapBirthday) descParts.push('Leap-day birthday (Feb 29; observed Feb 28 in common years).');
+    if (p.description) descParts.push(p.description);
+    if (p.likes.length) descParts.push(`Likes: ${p.likes.join(', ')}`);
+    if (p.favoriteFood) descParts.push(`Favorite food: ${p.favoriteFood}`);
+    const gifts = personGiftIdeas(p);
+    if (gifts.length) descParts.push(`Gift ideas: ${gifts.join(', ')}`);
+    if (p.circle === 'online') {
+      const online = onlineInline(p);
+      if (online) descParts.push(`Online: ${online}`);
+    }
+
+    return [
+      'BEGIN:VEVENT',
+      `UID:${uidSafe}@birthday-tracker`,
+      `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${dtStart}`,
+      `DTEND;VALUE=DATE:${dtEnd}`,
+      rrule,
+      `SUMMARY:${icsEscape(`${p.name}'s birthday`)}`,
+      `DESCRIPTION:${icsEscape(descParts.join('\n'))}`,
+      `CATEGORIES:${icsEscape(CIRCLES[p.circle].title)}`,
+      'TRANSP:TRANSPARENT',
+      'END:VEVENT',
+    ].map(foldIcsLine);
+  }
+
+  function exportIcs(peopleList = state.people, singlePerson = null) {
+    if (!peopleList.length) {
+      toast('nothing to export yet');
+      return;
+    }
+    const now = new Date();
+    const stamp = formatIcsStamp(now);
+    const calName = singlePerson ? `${singlePerson.name}'s birthday` : 'Birthdays';
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      `PRODID:-//birthday-tracker//v${VERSION}//EN`,
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH',
+      foldIcsLine(`X-WR-CALNAME:${icsEscape(calName)}`),
+    ];
+    for (const p of peopleList) lines.push(...buildIcsEvent(p, now, stamp));
+    lines.push('END:VCALENDAR', '');
+
+    let filename;
+    if (singlePerson) {
+      const slug = singlePerson.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'person';
+      filename = `${slug}-birthday.ics`;
+    } else {
+      filename = `birthdays-${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}.ics`;
+    }
+    downloadText(filename, lines.join('\r\n'), 'text/calendar;charset=utf-8');
+    toast(singlePerson
+      ? `exported ${singlePerson.name} (.ics)`
+      : `exported ${plural(peopleList.length, 'birthday')} (.ics)`);
+  }
+
+  function personSignature(p) {
+    return JSON.stringify({
+      id: p.id,
+      name: p.name,
+      circle: p.circle,
+      birthMonth: p.birthMonth,
+      birthDay: p.birthDay,
+      birthYear: p.birthYear ?? null,
+      description: p.description || '',
+      likes: p.likes || [],
+      favoriteFood: p.favoriteFood || '',
+      giftIdeas: personGiftIdeas(p),
+      wishedYear: personWishedYear(p),
+      onlineMeta: p.circle === 'online'
+        ? {
+          username: p.onlineMeta?.username || '',
+          platform: p.onlineMeta?.platform || '',
+          timezone: p.onlineMeta?.timezone || '',
+          country: p.onlineMeta?.country || '',
+        }
+        : {},
+    });
   }
 
   function downloadText(filename, content, type = 'text/plain;charset=utf-8') {
@@ -1660,18 +1957,34 @@
 
   function openImportModal() {
     if (!pendingImport) return;
-    const { incoming, skipped } = pendingImport;
+    const {
+      incoming, invalidCount, dupInFileCount, newCount, updatedCount, unchangedCount,
+    } = pendingImport;
     activeDetailId = null;
-    const skippedNote = skipped ? ` (${skipped} invalid skipped)` : '';
+    const dupTotal = updatedCount + unchangedCount + dupInFileCount;
+    const metaBits = [];
+    if (updatedCount) metaBits.push(`${updatedCount} updated`);
+    if (unchangedCount) metaBits.push(`${unchangedCount} identical`);
+    if (dupInFileCount) metaBits.push(`${dupInFileCount} dup in file`);
+    if (invalidCount) metaBits.push(`${invalidCount} invalid skipped`);
+
+    const previewHtml = `
+      <div class="import-preview" aria-label="import summary">
+        <div class="import-stat"><span class="import-stat-num">${newCount}</span><span class="micro">new</span></div>
+        <div class="import-stat"><span class="import-stat-num">${dupTotal}</span><span class="micro">updated / dup</span></div>
+        <div class="import-stat"><span class="import-stat-num">${invalidCount}</span><span class="micro">skipped</span></div>
+      </div>
+      ${metaBits.length ? `<p class="micro import-meta">${esc(metaBits.join(' · '))}</p>` : ''}`;
 
     if (corruptedRaw !== null) {
       openModal(`
         <div class="panel-head">
-          <span class="micro">import</span>
+          <span class="micro">import preview</span>
           <button class="icon-btn" type="button" data-action="close" aria-label="close">esc</button>
         </div>
         <h2 class="panel-title" id="modalTitle">import ${esc(plural(incoming.length, 'person', 'people'))}?</h2>
-        <p class="lede" style="margin-top:.75rem">ready to import ${esc(plural(incoming.length, 'entry', 'entries'))}${esc(skippedNote)}. your browser currently has unreadable data at <code>${esc(KEYS.people)}</code>.</p>
+        <p class="lede" style="margin-top:.75rem">your browser currently has unreadable data at <code>${esc(KEYS.people)}</code>. review the summary before replacing storage.</p>
+        ${previewHtml}
         <div class="inline-confirm inline-confirm--modal" id="importReplaceConfirm" hidden>
           <span class="micro">overwrite corrupted storage with ${esc(plural(incoming.length, 'imported entry', 'imported entries'))}?</span>
           <div class="inline-confirm-actions">
@@ -1688,13 +2001,32 @@
       return;
     }
 
+    if (!state.people.length) {
+      openModal(`
+        <div class="panel-head">
+          <span class="micro">import preview</span>
+          <button class="icon-btn" type="button" data-action="close" aria-label="close">esc</button>
+        </div>
+        <h2 class="panel-title" id="modalTitle">import ${esc(plural(incoming.length, 'person', 'people'))}</h2>
+        <p class="lede" style="margin-top:.75rem">review the parsed entries below before adding them to this browser.</p>
+        ${previewHtml}
+        <div class="panel-actions">
+          <button class="link-btn" type="button" data-action="close">cancel</button>
+          <div class="right">
+            <button class="btn btn-primary" type="button" data-action="import-merge">confirm import</button>
+          </div>
+        </div>`, { focus: '[data-action="import-merge"]' });
+      return;
+    }
+
     openModal(`
       <div class="panel-head">
-        <span class="micro">import</span>
+        <span class="micro">import preview</span>
         <button class="icon-btn" type="button" data-action="close" aria-label="close">esc</button>
       </div>
       <h2 class="panel-title" id="modalTitle">import ${esc(plural(incoming.length, 'person', 'people'))}</h2>
-      <p class="lede" style="margin-top:.75rem">you currently have ${esc(plural(state.people.length, 'person', 'people'))} saved${esc(skippedNote)}. merge keeps existing entries; replace wipes them first.</p>
+      <p class="lede" style="margin-top:.75rem">you currently have ${esc(plural(state.people.length, 'person', 'people'))} saved. merge keeps existing entries; replace wipes them first.</p>
+      ${previewHtml}
       <div class="inline-confirm inline-confirm--modal" id="importReplaceConfirm" hidden>
         <span class="micro">replace all ${esc(plural(state.people.length, 'existing entry', 'existing entries'))} with ${incoming.length} imported?</span>
         <div class="inline-confirm-actions">
@@ -1706,7 +2038,7 @@
         <button class="link-btn" type="button" data-action="import-replace">replace all</button>
         <div class="right">
           <button class="link-btn" type="button" data-action="close">cancel</button>
-          <button class="btn btn-primary" type="button" data-action="import-merge">merge</button>
+          <button class="btn btn-primary" type="button" data-action="import-merge">confirm merge</button>
         </div>
       </div>`, { focus: '[data-action="import-merge"]' });
   }
@@ -1721,19 +2053,30 @@
         if (!raw) throw new Error('shape');
         const normalized = raw.map((r) => normalizePerson(r)).filter(Boolean);
         const deduped = Array.from(new Map(normalized.map((p) => [p.id, p])).values());
-        const skipped = raw.length - normalized.length;
+        const invalidCount = raw.length - normalized.length;
+        const dupInFileCount = normalized.length - deduped.length;
         if (!deduped.length) {
           toast('no valid entries found in file');
           return;
         }
-        if (!state.people.length && corruptedRaw === null) {
-          state.people = deduped;
-          savePeople();
-          renderPage({ animate: true });
-          toast(`imported ${deduped.length}${skipped ? ` · skipped ${skipped}` : ''}`);
-          return;
+        const existingMap = new Map(state.people.map((p) => [p.id, p]));
+        let newCount = 0;
+        let updatedCount = 0;
+        let unchangedCount = 0;
+        for (const p of deduped) {
+          const prev = existingMap.get(p.id);
+          if (!prev) newCount += 1;
+          else if (personSignature(prev) === personSignature(p)) unchangedCount += 1;
+          else updatedCount += 1;
         }
-        pendingImport = { incoming: deduped, skipped };
+        pendingImport = {
+          incoming: deduped,
+          invalidCount,
+          dupInFileCount,
+          newCount,
+          updatedCount,
+          unchangedCount,
+        };
         openImportModal();
       } catch {
         toast('import failed — not a valid export');
@@ -1911,14 +2254,47 @@
     }
   }
 
-  /* ---------- Toast ---------- */
+  /* ---------- Toast & Undo ---------- */
   let toastTimer = null;
-  function toast(message) {
+  let toastActionFn = null;
+  let pendingUndo = null;
+
+  function clearPendingUndo() {
+    pendingUndo = null;
+    toastActionFn = null;
+  }
+
+  function undoLastDelete() {
+    if (!pendingUndo || corruptedRaw !== null) return;
+    const { person, index } = pendingUndo;
+    clearPendingUndo();
+    if (byId(person.id)) return;
+    const insertAt = Math.max(0, Math.min(index, state.people.length));
+    state.people.splice(insertAt, 0, person);
+    savePeople();
+    renderPage({ animate: false });
+    toast(`restored ${person.name}`);
+  }
+
+  function toast(message, { actionLabel = null, onAction = null, duration = 2400 } = {}) {
     const el = $('#toast');
-    el.textContent = message;
-    el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+    toastActionFn = onAction || null;
+    if (!onAction) pendingUndo = null;
+
+    if (actionLabel && onAction) {
+      el.innerHTML = `<span>${esc(message)}</span><button class="toast-action" type="button" data-action="toast-action">${esc(actionLabel)}</button>`;
+      el.classList.add('has-action', 'show');
+    } else {
+      el.classList.remove('has-action');
+      el.textContent = message;
+      el.classList.add('show');
+    }
+
+    toastTimer = setTimeout(() => {
+      el.classList.remove('show', 'has-action');
+      clearPendingUndo();
+    }, duration);
   }
 
   /* ---------- Events ---------- */
@@ -2022,11 +2398,34 @@
       case 'open': requestCloseModal(() => openDetail(id)); break;
       case 'delete': confirmDelete(id); break;
       case 'confirm-delete': {
-        const p = byId(id);
+        const idx = state.people.findIndex((x) => x.id === id);
+        if (idx === -1) break;
+        const snapshot = clonePerson(state.people[idx]);
         removePerson(id);
         closeModal();
         renderPage({ animate: false });
-        if (p) toast(`${p.name} removed`);
+        pendingUndo = { person: snapshot, index: idx };
+        toast(`${snapshot.name} removed`, { actionLabel: 'undo', onAction: undoLastDelete, duration: 5500 });
+        break;
+      }
+      case 'toast-action': {
+        const fn = toastActionFn;
+        if (fn) fn();
+        break;
+      }
+      case 'toggle-wished': {
+        const p = byId(id);
+        if (!p) break;
+        const now = new Date();
+        const year = currentYearFor(p, now);
+        const nextWished = !isWishedThisYear(p, now);
+        const updated = clonePerson(p);
+        if (nextWished) updated.wishedYear = year;
+        else delete updated.wishedYear;
+        upsert(updated);
+        renderPage({ animate: false });
+        openDetail(updated.id, { focus: '[data-action="toggle-wished"]' });
+        toast(nextWished ? `marked wished for ${year}` : `cleared wished for ${year}`);
         break;
       }
       case 'close': requestCloseModal(); break;
@@ -2036,6 +2435,12 @@
         break;
       }
       case 'export': setMenu(false); exportData(); break;
+      case 'export-ics': setMenu(false); exportIcs(); break;
+      case 'export-ics-person': {
+        const p = byId(id);
+        if (p) exportIcs([p], p);
+        break;
+      }
       case 'import': setMenu(false); $('#importFile').click(); break;
       case 'clear-all': {
         const box = $('#clearAllConfirm');
@@ -2052,6 +2457,7 @@
         $('[data-action="clear-all"]')?.focus({ preventScroll: true });
         break;
       case 'clear-all-confirm':
+        clearPendingUndo();
         state.people = [];
         state.query = '';
         state.country = '';
@@ -2062,14 +2468,15 @@
         break;
       case 'import-merge': {
         if (!pendingImport) break;
-        const { incoming, skipped } = pendingImport;
+        const { incoming, invalidCount } = pendingImport;
+        clearPendingUndo();
         const map = new Map(state.people.map((p) => [p.id, p]));
         incoming.forEach((p) => map.set(p.id, p));
         state.people = Array.from(map.values());
         savePeople();
         closeModal();
         renderPage({ animate: true });
-        toast(`imported ${incoming.length}${skipped ? ` · skipped ${skipped}` : ''}`);
+        toast(`imported ${incoming.length}${invalidCount ? ` · skipped ${invalidCount}` : ''}`);
         break;
       }
       case 'import-replace': {
@@ -2087,7 +2494,8 @@
       }
       case 'import-replace-confirm': {
         if (!pendingImport) break;
-        const { incoming, skipped } = pendingImport;
+        const { incoming, invalidCount } = pendingImport;
+        clearPendingUndo();
         corruptedRaw = null;
         state.people = incoming;
         state.query = '';
@@ -2095,7 +2503,7 @@
         savePeople();
         closeModal();
         renderPage({ animate: true });
-        toast(`replaced with ${plural(incoming.length, 'person', 'people')}${skipped ? ` · skipped ${skipped}` : ''}`);
+        toast(`replaced with ${plural(incoming.length, 'person', 'people')}${invalidCount ? ` · skipped ${invalidCount}` : ''}`);
         break;
       }
       case 'copy-corrupted':
@@ -2121,6 +2529,7 @@
         break;
       }
       case 'reset-corrupted-confirm':
+        clearPendingUndo();
         corruptedRaw = null;
         state.people = [];
         savePeople();
@@ -2138,6 +2547,7 @@
       }
       case 'sample':
         if (corruptedRaw !== null) { toast('resolve corrupted storage first'); break; }
+        clearPendingUndo();
         state.people = sampleData();
         savePeople();
         renderPage({ animate: true });
@@ -2253,9 +2663,13 @@
   // Keep in sync with other tabs.
   window.addEventListener('storage', (e) => {
     if (e.key === KEYS.people) {
+      clearPendingUndo();
       state.people = loadPeople();
       updateStorageStatus();
       renderPage({ animate: false });
+    }
+    if (e.key === KEYS.lastExportAt || e.key === KEYS.lastModifiedAt) {
+      updateBackupStatus();
     }
     if (e.key === KEYS.theme) applyTheme(null);
     if (e.key === KEYS.tzMode) {
@@ -2302,6 +2716,10 @@
           if (node.textContent !== val) node.textContent = val;
         }
       }
+    }
+    for (const clock of $$('[data-live-clock]')) {
+      const txt = timeIn(clock.dataset.liveClock);
+      if (txt && clock.textContent !== txt) clock.textContent = txt;
     }
   }
 

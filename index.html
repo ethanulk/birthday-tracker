@@ -47,7 +47,7 @@
   <nav class="sidebar" id="sidebar" aria-label="primary">
     <div class="side-group side-head">
       <a class="brand" href="#all">birthdays</a>
-      <p class="micro">tracker · v1.1.0</p>
+      <p class="micro">tracker · v1.2.0</p>
     </div>
 
     <div class="side-group">
@@ -68,6 +68,7 @@
       <ul class="nav-list">
         <li><button class="nav-item" type="button" data-action="add"><span class="arrow" aria-hidden="true">→</span>add person<kbd class="count">n</kbd></button></li>
         <li><button class="nav-item" type="button" data-action="export"><span class="arrow" aria-hidden="true">→</span>export json</button></li>
+        <li><button class="nav-item" type="button" data-action="export-ics"><span class="arrow" aria-hidden="true">→</span>export .ics</button></li>
         <li><button class="nav-item" type="button" data-action="import"><span class="arrow" aria-hidden="true">→</span>import json</button></li>
         <li id="clearAllItem" hidden>
           <button class="nav-item" type="button" data-action="clear-all"><span class="arrow" aria-hidden="true">→</span>clear all</button>
@@ -96,6 +97,7 @@
         <button type="button" role="radio" data-theme="system">system</button>
       </div>
       <p class="micro status" id="storageStatusWrap"><span class="pulse" aria-hidden="true"></span><span id="storageStatus">checking…</span></p>
+      <p class="micro backup-status" id="backupStatus" hidden></p>
       <p class="micro credit">flags · <a href="https://github.com/twitter/twemoji" target="_blank" rel="noopener">twemoji ↗</a> cc-by 4.0</p>
     </div>
   </nav>
