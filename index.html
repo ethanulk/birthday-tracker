@@ -32,7 +32,10 @@
 
   <!-- Mobile / tablet top bar (< 1024px) -->
   <header class="topbar">
-    <a class="brand" href="#all">birthdays</a>
+    <div class="topbar-brand">
+      <a class="brand" href="#all">birthdays</a>
+      <span class="micro topbar-circle" id="topbarCircle">all</span>
+    </div>
     <div class="topbar-actions">
       <button class="link-btn" type="button" data-action="add">+ add</button>
       <span class="topbar-sep" aria-hidden="true"></span>
@@ -44,7 +47,7 @@
   <nav class="sidebar" id="sidebar" aria-label="primary">
     <div class="side-group side-head">
       <a class="brand" href="#all">birthdays</a>
-      <p class="micro">tracker · v1.0.0</p>
+      <p class="micro">tracker · v1.1.0</p>
     </div>
 
     <div class="side-group">
@@ -66,18 +69,33 @@
         <li><button class="nav-item" type="button" data-action="add"><span class="arrow" aria-hidden="true">→</span>add person<kbd class="count">n</kbd></button></li>
         <li><button class="nav-item" type="button" data-action="export"><span class="arrow" aria-hidden="true">→</span>export json</button></li>
         <li><button class="nav-item" type="button" data-action="import"><span class="arrow" aria-hidden="true">→</span>import json</button></li>
+        <li id="clearAllItem" hidden>
+          <button class="nav-item" type="button" data-action="clear-all"><span class="arrow" aria-hidden="true">→</span>clear all</button>
+          <div class="inline-confirm" id="clearAllConfirm" hidden>
+            <span class="micro" id="clearAllPrompt"></span>
+            <div class="inline-confirm-actions">
+              <button class="link-btn" type="button" data-action="clear-all-cancel">cancel</button>
+              <button class="btn btn-primary btn-sm" type="button" data-action="clear-all-confirm">clear</button>
+            </div>
+          </div>
+        </li>
       </ul>
       <input type="file" id="importFile" accept="application/json,.json" hidden>
     </div>
 
     <div class="side-group side-foot">
+      <p class="micro side-label">countdowns</p>
+      <div class="seg side-seg" role="radiogroup" aria-label="countdown timezone">
+        <button type="button" role="radio" data-tz-mode="their">their time</button>
+        <button type="button" role="radio" data-tz-mode="local">my time</button>
+      </div>
       <p class="micro side-label">theme</p>
       <div class="seg" role="radiogroup" aria-label="theme">
         <button type="button" role="radio" data-theme="light">light</button>
         <button type="button" role="radio" data-theme="dark">dark</button>
         <button type="button" role="radio" data-theme="system">system</button>
       </div>
-      <p class="micro status"><span class="pulse" aria-hidden="true"></span><span id="storageStatus">saved locally</span></p>
+      <p class="micro status" id="storageStatusWrap"><span class="pulse" aria-hidden="true"></span><span id="storageStatus">checking…</span></p>
       <p class="micro credit">flags · <a href="https://github.com/twitter/twemoji" target="_blank" rel="noopener">twemoji ↗</a> cc-by 4.0</p>
     </div>
   </nav>

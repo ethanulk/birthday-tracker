@@ -1,17 +1,18 @@
 /* ==========================================================================
-   birthdays — v1.0.0
+   birthdays — v1.1.0
    Local-first birthday tracker. Vanilla JS, data persisted in localStorage.
    ========================================================================== */
 (() => {
   'use strict';
 
   /* ---------- Constants ---------- */
-  const VERSION = '1.0.0';
+  const VERSION = '1.1.0';
   const KEYS = {
     people: 'bt:people:v1',
     theme: 'bt:theme',
     view: 'bt:view',
     sort: 'bt:sort',
+    tzMode: 'bt:tzMode',
   };
 
   const CIRCLES = {
@@ -58,13 +59,66 @@
   const PLATFORMS = ['Discord', 'Roblox', 'Steam', 'Minecraft', 'Twitch', 'Instagram',
     'X / Twitter', 'Reddit', 'TikTok', 'YouTube', 'Xbox', 'PlayStation', 'Valorant'];
 
-  const TZ_ABBR = {
-    UTC: 0, GMT: 0, Z: 0, WET: 0, BST: 1, CET: 1, CEST: 2, EET: 2, EEST: 3, MSK: 3,
-    IST: 5.5, PKT: 5, WIB: 7, ICT: 7, PHT: 8, PHST: 8, PST8: 8, SGT: 8, HKT: 8, CST8: 8,
-    AWST: 8, JST: 9, KST: 9, ACST: 9.5, AEST: 10, AEDT: 11, NZST: 12, NZDT: 13,
-    HST: -10, AKST: -9, AKDT: -8, PST: -8, PDT: -7, MST: -7, MDT: -6, CST: -6, CDT: -5,
-    EST: -5, EDT: -4, AST: -4, ADT: -3, NST: -3.5, BRT: -3, ART: -3,
+  // Default IANA timezone per ISO 3166-1 alpha-2 country code so Intl handles DST automatically.
+  const COUNTRY_TZ = {
+    AD: 'Europe/Andorra', AE: 'Asia/Dubai', AF: 'Asia/Kabul', AG: 'America/Antigua', AI: 'America/Anguilla',
+    AL: 'Europe/Tirane', AM: 'Asia/Yerevan', AO: 'Africa/Luanda', AQ: 'Antarctica/McMurdo', AR: 'America/Argentina/Buenos_Aires',
+    AS: 'Pacific/Pago_Pago', AT: 'Europe/Vienna', AU: 'Australia/Sydney', AW: 'America/Aruba', AX: 'Europe/Mariehamn',
+    AZ: 'Asia/Baku', BA: 'Europe/Sarajevo', BB: 'America/Barbados', BD: 'Asia/Dhaka', BE: 'Europe/Brussels',
+    BF: 'Africa/Ouagadougou', BG: 'Europe/Sofia', BH: 'Asia/Bahrain', BI: 'Africa/Bujumbura', BJ: 'Africa/Porto-Novo',
+    BL: 'America/St_Barthelemy', BM: 'Atlantic/Bermuda', BN: 'Asia/Brunei', BO: 'America/La_Paz', BQ: 'America/Kralendijk',
+    BR: 'America/Sao_Paulo', BS: 'America/Nassau', BT: 'Asia/Thimphu', BV: 'UTC', BW: 'Africa/Gaborone',
+    BY: 'Europe/Minsk', BZ: 'America/Belize', CA: 'America/Toronto', CC: 'Indian/Cocos', CD: 'Africa/Kinshasa',
+    CF: 'Africa/Bangui', CG: 'Africa/Brazzaville', CH: 'Europe/Zurich', CI: 'Africa/Abidjan', CK: 'Pacific/Rarotonga',
+    CL: 'America/Santiago', CM: 'Africa/Douala', CN: 'Asia/Shanghai', CO: 'America/Bogota', CR: 'America/Costa_Rica',
+    CU: 'America/Havana', CV: 'Atlantic/Cape_Verde', CW: 'America/Curacao', CX: 'Indian/Christmas', CY: 'Asia/Nicosia',
+    CZ: 'Europe/Prague', DE: 'Europe/Berlin', DJ: 'Africa/Djibouti', DK: 'Europe/Copenhagen', DM: 'America/Dominica',
+    DO: 'America/Santo_Domingo', DZ: 'Africa/Algiers', EC: 'America/Guayaquil', EE: 'Europe/Tallinn', EG: 'Africa/Cairo',
+    EH: 'Africa/El_Aaiun', ER: 'Africa/Asmara', ES: 'Europe/Madrid', ET: 'Africa/Addis_Ababa', FI: 'Europe/Helsinki',
+    FJ: 'Pacific/Fiji', FK: 'Atlantic/Stanley', FM: 'Pacific/Pohnpei', FO: 'Atlantic/Faroe', FR: 'Europe/Paris',
+    GA: 'Africa/Libreville', GB: 'Europe/London', GD: 'America/Grenada', GE: 'Asia/Tbilisi', GF: 'America/Cayenne',
+    GG: 'Europe/Guernsey', GH: 'Africa/Accra', GI: 'Europe/Gibraltar', GL: 'America/Nuuk', GM: 'Africa/Banjul',
+    GN: 'Africa/Conakry', GP: 'America/Guadeloupe', GQ: 'Africa/Malabo', GR: 'Europe/Athens', GS: 'Atlantic/South_Georgia',
+    GT: 'America/Guatemala', GU: 'Pacific/Guam', GW: 'Africa/Bissau', GY: 'America/Guyana', HK: 'Asia/Hong_Kong',
+    HM: 'Indian/Kerguelen', HN: 'America/Tegucigalpa', HR: 'Europe/Zagreb', HT: 'America/Port-au-Prince', HU: 'Europe/Budapest',
+    ID: 'Asia/Jakarta', IE: 'Europe/Dublin', IL: 'Asia/Jerusalem', IM: 'Europe/Isle_of_Man', IN: 'Asia/Kolkata',
+    IO: 'Indian/Chagos', IQ: 'Asia/Baghdad', IR: 'Asia/Tehran', IS: 'Atlantic/Reykjavik', IT: 'Europe/Rome',
+    JE: 'Europe/Jersey', JM: 'America/Jamaica', JO: 'Asia/Amman', JP: 'Asia/Tokyo', KE: 'Africa/Nairobi',
+    KG: 'Asia/Bishkek', KH: 'Asia/Phnom_Penh', KI: 'Pacific/Tarawa', KM: 'Indian/Comoro', KN: 'America/St_Kitts',
+    KP: 'Asia/Pyongyang', KR: 'Asia/Seoul', KW: 'Asia/Kuwait', KY: 'America/Cayman', KZ: 'Asia/Almaty',
+    LA: 'Asia/Vientiane', LB: 'Asia/Beirut', LC: 'America/St_Lucia', LI: 'Europe/Vaduz', LK: 'Asia/Colombo',
+    LR: 'Africa/Monrovia', LS: 'Africa/Maseru', LT: 'Europe/Vilnius', LU: 'Europe/Luxembourg', LV: 'Europe/Riga',
+    LY: 'Africa/Tripoli', MA: 'Africa/Casablanca', MC: 'Europe/Monaco', MD: 'Europe/Chisinau', ME: 'Europe/Podgorica',
+    MF: 'America/Marigot', MG: 'Indian/Antananarivo', MH: 'Pacific/Majuro', MK: 'Europe/Skopje', ML: 'Africa/Bamako',
+    MM: 'Asia/Yangon', MN: 'Asia/Ulaanbaatar', MO: 'Asia/Macau', MP: 'Pacific/Saipan', MQ: 'America/Martinique',
+    MR: 'Africa/Nouakchott', MS: 'America/Montserrat', MT: 'Europe/Malta', MU: 'Indian/Mauritius', MV: 'Indian/Maldives',
+    MW: 'Africa/Blantyre', MX: 'America/Mexico_City', MY: 'Asia/Kuala_Lumpur', MZ: 'Africa/Maputo', NA: 'Africa/Windhoek',
+    NC: 'Pacific/Noumea', NE: 'Africa/Niamey', NF: 'Pacific/Norfolk', NG: 'Africa/Lagos', NI: 'America/Managua',
+    NL: 'Europe/Amsterdam', NO: 'Europe/Oslo', NP: 'Asia/Kathmandu', NR: 'Pacific/Nauru', NU: 'Pacific/Niue',
+    NZ: 'Pacific/Auckland', OM: 'Asia/Muscat', PA: 'America/Panama', PE: 'America/Lima', PF: 'Pacific/Tahiti',
+    PG: 'Pacific/Port_Moresby', PH: 'Asia/Manila', PK: 'Asia/Karachi', PL: 'Europe/Warsaw', PM: 'America/Miquelon',
+    PN: 'Pacific/Pitcairn', PR: 'America/Puerto_Rico', PS: 'Asia/Hebron', PT: 'Europe/Lisbon', PW: 'Pacific/Palau',
+    PY: 'America/Asuncion', QA: 'Asia/Qatar', RE: 'Indian/Reunion', RO: 'Europe/Bucharest', RS: 'Europe/Belgrade',
+    RU: 'Europe/Moscow', RW: 'Africa/Kigali', SA: 'Asia/Riyadh', SB: 'Pacific/Guadalcanal', SC: 'Indian/Mahe',
+    SD: 'Africa/Khartoum', SE: 'Europe/Stockholm', SG: 'Asia/Singapore', SH: 'Atlantic/St_Helena', SI: 'Europe/Ljubljana',
+    SJ: 'Arctic/Longyearbyen', SK: 'Europe/Bratislava', SL: 'Africa/Freetown', SM: 'Europe/San_Marino', SN: 'Africa/Dakar',
+    SO: 'Africa/Mogadishu', SR: 'America/Paramaribo', SS: 'Africa/Juba', ST: 'Africa/Sao_Tome', SV: 'America/El_Salvador',
+    SX: 'America/Lower_Princes', SY: 'Asia/Damascus', SZ: 'Africa/Mbabane', TC: 'America/Grand_Turk', TD: 'Africa/Ndjamena',
+    TF: 'Indian/Kerguelen', TG: 'Africa/Lome', TH: 'Asia/Bangkok', TJ: 'Asia/Dushanbe', TK: 'Pacific/Fakaofo',
+    TL: 'Asia/Dili', TM: 'Asia/Ashgabat', TN: 'Africa/Tunis', TO: 'Pacific/Tongatapu', TR: 'Europe/Istanbul',
+    TT: 'America/Port_of_Spain', TV: 'Pacific/Funafuti', TW: 'Asia/Taipei', TZ: 'Africa/Dar_es_Salaam', UA: 'Europe/Kyiv',
+    UG: 'Africa/Kampala', UM: 'Pacific/Midway', US: 'America/New_York', UY: 'America/Montevideo', UZ: 'Asia/Tashkent',
+    VA: 'Europe/Vatican', VC: 'America/St_Vincent', VE: 'America/Caracas', VG: 'America/Tortola', VI: 'America/St_Thomas',
+    VN: 'Asia/Ho_Chi_Minh', VU: 'Pacific/Efate', WF: 'Pacific/Wallis', WS: 'Pacific/Apia', XK: 'Europe/Belgrade',
+    YE: 'Asia/Aden', YT: 'Indian/Mayotte', ZA: 'Africa/Johannesburg', ZM: 'Africa/Lusaka', ZW: 'Africa/Harare',
   };
+
+  const IANA_ZONES = (() => {
+    try {
+      if (typeof Intl.supportedValuesOf === 'function') return Intl.supportedValuesOf('timeZone');
+    } catch { /* fall through */ }
+    return Array.from(new Set(['UTC', ...Object.values(COUNTRY_TZ)])).sort();
+  })();
 
   const EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
@@ -113,7 +167,7 @@
     const name = countryName(code);
     return `<span class="flag${cls ? ` ${cls}` : ''}" role="img" aria-label="${esc(name)}" title="${esc(name)}">${flagEmoji(code)}</span>`;
   }
-  const personCountry = (p) => (p.circle === 'online' ? p.onlineMeta.country : '');
+  const personCountry = (p) => (p.circle === 'online' && p.onlineMeta ? p.onlineMeta.country || '' : '');
 
   function searchCountries(rawQuery) {
     const q = String(rawQuery || '').trim().toLowerCase();
@@ -145,10 +199,87 @@
     },
   };
 
-  /* ---------- Dates ---------- */
+  function probeStorage() {
+    try {
+      const k = '__bt_probe__';
+      localStorage.setItem(k, '1');
+      localStorage.removeItem(k);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  let storageAvailable = probeStorage();
+  let corruptedRaw = null;
+
+  function updateStorageStatus() {
+    const status = $('#storageStatus');
+    const wrap = $('#storageStatusWrap');
+    if (!status) return;
+    if (!storageAvailable) {
+      status.textContent = 'storage unavailable';
+      if (wrap) wrap.classList.add('is-warn');
+    } else if (corruptedRaw !== null) {
+      status.textContent = 'storage error';
+      if (wrap) wrap.classList.add('is-warn');
+    } else {
+      status.textContent = 'saved locally';
+      if (wrap) wrap.classList.remove('is-warn');
+    }
+  }
+
+  /* ---------- Dates & IANA Timezones ---------- */
   const isLeap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
   // year null → leap year so Feb 29 is allowed when the birth year is unknown
   const daysInMonth = (m, y) => new Date(y ?? 2000, m, 0).getDate();
+  const dayNum = (y, m, d) => Math.round(Date.UTC(y, m - 1, d) / 86400000);
+
+  const tzValidCache = new Map();
+  function isValidIana(tz) {
+    const raw = String(tz || '').trim();
+    if (!raw || (!raw.includes('/') && raw !== 'UTC' && raw !== 'GMT')) return false;
+    if (tzValidCache.has(raw)) return tzValidCache.get(raw);
+    let ok = false;
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: raw });
+      ok = true;
+    } catch { ok = false; }
+    tzValidCache.set(raw, ok);
+    return ok;
+  }
+
+  function personTimeZone(p) {
+    if (!p || p.circle !== 'online') return null;
+    const om = p.onlineMeta || {};
+    const raw = String(om.timezone || '').trim();
+    if (isValidIana(raw)) return raw;
+    const cc = om.country;
+    const def = cc ? COUNTRY_TZ[cc] : '';
+    return def && isValidIana(def) ? def : null;
+  }
+
+  const activeTimeZone = (p) => (state.tzMode === 'their' ? personTimeZone(p) : null);
+
+  const dtfPartsCache = new Map();
+  function zonedParts(date, tz) {
+    let f = dtfPartsCache.get(tz);
+    if (!f) {
+      f = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz,
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+        hourCycle: 'h23',
+      });
+      dtfPartsCache.set(tz, f);
+    }
+    const out = {};
+    for (const part of f.formatToParts(date)) {
+      if (part.type !== 'literal') out[part.type] = Number(part.value);
+    }
+    if (out.hour === 24) out.hour = 0;
+    return out;
+  }
 
   function startOfToday() {
     const d = new Date();
@@ -156,20 +287,56 @@
     return d;
   }
 
-  function occurrenceIn(p, year) {
-    let day = p.birthDay;
-    if (p.birthMonth === 2 && day === 29 && !isLeap(year)) day = 28; // leaplings celebrate on the 28th
-    return new Date(year, p.birthMonth - 1, day);
+  function todayYmd(now = new Date(), tz = null) {
+    if (!tz) return { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() };
+    const p = zonedParts(now, tz);
+    return { year: p.year, month: p.month, day: p.day };
   }
 
-  function nextBirthday(p, today = startOfToday()) {
-    let year = today.getFullYear();
-    let date = occurrenceIn(p, year);
-    if (date < today) { year += 1; date = occurrenceIn(p, year); }
-    const days = Math.round((date - today) / 86400000);
-    const turning = p.birthYear ? year - p.birthYear : null;
-    return { date, days, year, turning };
+  // Exact UTC epoch ms for 00:00:00 of (year, month, day) in IANA tz (or local time if !tz).
+  function midnightMs(year, month, day, tz = null) {
+    if (!tz) return new Date(year, month - 1, day).getTime();
+    const guess = Date.UTC(year, month - 1, day, 0, 0, 0);
+    const p1 = zonedParts(new Date(guess), tz);
+    const off1 = Date.UTC(p1.year, p1.month - 1, p1.day, p1.hour, p1.minute, p1.second) - guess;
+    const t1 = guess - off1;
+    const p2 = zonedParts(new Date(t1), tz);
+    if (p2.year === year && p2.month === month && p2.day === day && p2.hour === 0 && p2.minute === 0) return t1;
+    const off2 = Date.UTC(p2.year, p2.month - 1, p2.day, p2.hour, p2.minute, p2.second) - t1;
+    const t2 = guess - off2;
+    const p3 = zonedParts(new Date(t2), tz);
+    // If 00:00 was skipped by a midnight spring-forward DST jump, t2 falls on the previous day; t1 is the exact day start.
+    return (p3.year === year && p3.month === month && p3.day === day) ? t2 : t1;
   }
+
+  const celebratedDay = (p, year) => (p.birthMonth === 2 && p.birthDay === 29 && !isLeap(year) ? 28 : p.birthDay);
+
+  function nextBirthday(p, now = new Date(), tz = activeTimeZone(p)) {
+    const t = todayYmd(now, tz);
+    const tNum = dayNum(t.year, t.month, t.day);
+    let year = t.year;
+    let day = celebratedDay(p, year);
+    let occNum = dayNum(year, p.birthMonth, day);
+    if (occNum < tNum) {
+      year += 1;
+      day = celebratedDay(p, year);
+      occNum = dayNum(year, p.birthMonth, day);
+    }
+    const days = occNum - tNum;
+    const turning = p.birthYear ? year - p.birthYear : null;
+    let targetMs;
+    if (days === 0) {
+      const tom = new Date((tNum + 1) * 86400000);
+      targetMs = midnightMs(tom.getUTCFullYear(), tom.getUTCMonth() + 1, tom.getUTCDate(), tz);
+    } else {
+      targetMs = midnightMs(year, p.birthMonth, day, tz);
+    }
+    return { year, month: p.birthMonth, day, days, turning, targetMs, tz };
+  }
+
+  const compareUpcoming = (a, b) => (
+    a.n.days - b.n.days || a.n.targetMs - b.n.targetMs || a.p.name.localeCompare(b.p.name)
+  );
 
   const turningLabel = (n) => {
     if (n.turning === null || n.turning < 0) return null;
@@ -200,14 +367,19 @@
     return null;
   }
 
-  function daysSinceLastBirthday(p, today = startOfToday()) {
-    let year = today.getFullYear();
-    let last = occurrenceIn(p, year);
-    if (last > today) last = occurrenceIn(p, year - 1);
-    if (p.birthYear && last.getFullYear() < p.birthYear) return null;
-    const days = Math.round((today - last) / 86400000);
+  function daysSinceLastBirthday(p, now = new Date(), tz = activeTimeZone(p)) {
+    const t = todayYmd(now, tz);
+    const tNum = dayNum(t.year, t.month, t.day);
+    let year = t.year;
+    let occNum = dayNum(year, p.birthMonth, celebratedDay(p, year));
+    if (occNum > tNum) {
+      year -= 1;
+      occNum = dayNum(year, p.birthMonth, celebratedDay(p, year));
+    }
+    if (p.birthYear && year < p.birthYear) return null;
+    const days = tNum - occNum;
     if (days <= 0) return null;
-    if (p.birthYear && last.getFullYear() === p.birthYear) {
+    if (p.birthYear && year === p.birthYear) {
       return `${plural(days, 'day')} since birth`;
     }
     return `${plural(days, 'day')} since last birthday`;
@@ -233,12 +405,16 @@
     };
   }
   const formatCompact = ({ d, h, m, s }) => `${d ? `${d}d ` : ''}${pad2(h)}h ${pad2(m)}m ${pad2(s)}s`;
-  const endOfToday = () => { const d = startOfToday(); d.setDate(d.getDate() + 1); return d; };
-  // Counts down to the birthday's local midnight; on the day itself, to the end of the day.
-  const countdownTarget = (n) => (n.days === 0 ? endOfToday() : n.date).getTime();
+  const formatCalm = ({ d, h, m }) => (d ? `${d}d ${pad2(h)}h` : `${pad2(h)}h ${pad2(m)}m`);
+  // Counts down to the birthday's midnight (their IANA midnight or local midnight); on the day itself, to the end of that day.
+  const countdownTarget = (n) => n.targetMs;
 
   function compactTimer(target, label) {
     return `<span class="timer" role="timer" aria-live="off" aria-label="${esc(label)}" data-countdown="${target}" data-format="compact">${formatCompact(splitMs(target - Date.now()))}</span>`;
+  }
+
+  function calmTimer(target, label) {
+    return `<span class="timer" aria-label="${esc(label)}" data-countdown="${target}" data-format="calm">${formatCalm(splitMs(target - Date.now()))}</span>`;
   }
 
   function blockTimer(target, label) {
@@ -247,27 +423,22 @@
     return `<div class="countdown" role="timer" aria-live="off" aria-label="${esc(label)}" data-countdown="${target}">${cell('d', 'days')}${cell('h', 'hrs')}${cell('m', 'min')}${cell('s', 'sec')}</div>`;
   }
 
-  /* ---------- Timezones (best effort: UTC±H[:MM], abbreviations, IANA) ---------- */
+  /* ---------- Timezones (IANA via Intl, with explicit UTC±H[:MM] fallback) ---------- */
   function timeIn(tz) {
     const raw = String(tz || '').trim();
     if (!raw) return null;
     const fmt = { hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false };
 
-    // IANA, e.g. "Asia/Manila"
-    if (raw.includes('/')) {
+    if (isValidIana(raw)) {
       try { return new Intl.DateTimeFormat('en-GB', { ...fmt, timeZone: raw }).format(new Date()).toLowerCase(); }
       catch { /* fall through */ }
     }
 
     const s = raw.toUpperCase().replace('−', '-');
-    let offset = null;
     const m = s.match(/^(?:UTC|GMT)?\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?$/);
-    if (m) {
-      offset = (m[1] === '-' ? -1 : 1) * (Number(m[2]) + (m[3] ? Number(m[3]) / 60 : 0));
-    } else if (Object.prototype.hasOwnProperty.call(TZ_ABBR, s)) {
-      offset = TZ_ABBR[s];
-    }
-    if (offset === null || Math.abs(offset) > 14) return null;
+    if (!m) return null;
+    const offset = (m[1] === '-' ? -1 : 1) * (Number(m[2]) + (m[3] ? Number(m[3]) / 60 : 0));
+    if (Math.abs(offset) > 14) return null;
 
     const now = new Date();
     const shifted = new Date(now.getTime() + now.getTimezoneOffset() * 60000 + offset * 3600000);
@@ -284,7 +455,7 @@
       .slice(0, 24);
   }
 
-  function normalizePerson(r) {
+  function normalizePerson(r, { strict = true } = {}) {
     if (!r || typeof r !== 'object') return null;
     const name = String(r.name ?? '').trim().slice(0, 80);
     const circle = CIRCLES[r.circle] ? r.circle : null;
@@ -292,20 +463,37 @@
     const birthDay = parseInt(r.birthDay, 10);
     const today = startOfToday();
     const thisYear = today.getFullYear();
-    const hasYear = !(r.birthYear === null || r.birthYear === undefined || r.birthYear === '');
-    const birthYear = hasYear ? Number(r.birthYear) : null;
+    const rawYear = typeof r.birthYear === 'string' ? r.birthYear.trim() : r.birthYear;
+    const hasYear = !(rawYear === null || rawYear === undefined || rawYear === '');
+    let birthYear = hasYear ? Number(rawYear) : null;
 
     if (!name || !circle) return null;
-    if (hasYear && (!Number.isInteger(birthYear) || birthYear < 1900 || birthYear > thisYear)) return null;
     if (!(birthMonth >= 1 && birthMonth <= 12)) return null;
-    if (!(birthDay >= 1 && birthDay <= daysInMonth(birthMonth, birthYear))) return null;
-    if (birthYear !== null && new Date(birthYear, birthMonth - 1, birthDay) > today) return null;
+    if (strict) {
+      if (hasYear && (!Number.isInteger(birthYear) || birthYear < 1900 || birthYear > thisYear)) return null;
+      if (!(birthDay >= 1 && birthDay <= daysInMonth(birthMonth, birthYear))) return null;
+      if (birthYear !== null && new Date(birthYear, birthMonth - 1, birthDay) > today) return null;
+    } else {
+      if (hasYear && !Number.isInteger(birthYear)) {
+        const parsed = parseInt(rawYear, 10);
+        birthYear = Number.isFinite(parsed) ? parsed : null;
+      }
+      if (!(birthDay >= 1 && birthDay <= daysInMonth(birthMonth, null))) return null;
+    }
 
     const likes = parseLikes(r.likes);
     const om = (r.onlineMeta && typeof r.onlineMeta === 'object') ? r.onlineMeta : {};
     const country = String(om.country ?? '').trim().toUpperCase();
+    const normalizedMeta = {
+      ...om,
+      username: String(om.username ?? '').trim().replace(/^@/, '').slice(0, 60),
+      platform: String(om.platform ?? '').trim().slice(0, 40),
+      timezone: String(om.timezone ?? '').trim().slice(0, 40),
+      country: COUNTRY_SET.has(country) ? country : '',
+    };
 
     return {
+      ...r,
       id: typeof r.id === 'string' && r.id ? r.id : uid(),
       name,
       circle,
@@ -315,28 +503,42 @@
       description: String(r.description ?? '').trim().slice(0, 600),
       likes,
       favoriteFood: String(r.favoriteFood ?? '').trim().slice(0, 80),
-      onlineMeta: {
-        username: String(om.username ?? '').trim().replace(/^@/, '').slice(0, 60),
-        platform: String(om.platform ?? '').trim().slice(0, 40),
-        timezone: String(om.timezone ?? '').trim().slice(0, 40),
-        country: COUNTRY_SET.has(country) ? country : '',
-      },
+      onlineMeta: normalizedMeta,
     };
   }
 
   function loadPeople() {
+    corruptedRaw = null;
+    let raw = null;
     try {
-      const parsed = JSON.parse(store.get(KEYS.people, '[]'));
-      return Array.isArray(parsed) ? parsed.map(normalizePerson).filter(Boolean) : [];
+      raw = localStorage.getItem(KEYS.people);
     } catch {
+      storageAvailable = false;
+      return [];
+    }
+    if (raw === null) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) {
+        corruptedRaw = raw;
+        return [];
+      }
+      return parsed.map((r) => normalizePerson(r, { strict: false })).filter(Boolean);
+    } catch {
+      corruptedRaw = raw;
       return [];
     }
   }
 
   function savePeople() {
+    if (corruptedRaw !== null) {
+      updateStorageStatus();
+      toast('resolve corrupted storage before saving');
+      return false;
+    }
     const ok = store.set(KEYS.people, JSON.stringify(state.people));
-    const status = $('#storageStatus');
-    if (status) status.textContent = ok ? 'saved locally' : 'storage unavailable';
+    storageAvailable = ok;
+    updateStorageStatus();
     if (!ok) toast('could not save — storage unavailable');
     return ok;
   }
@@ -366,6 +568,7 @@
     circle: parseHash(),
     view: store.get(KEYS.view) === 'calendar' ? 'calendar' : 'upcoming',
     sort: store.get(KEYS.sort) === 'name' ? 'name' : 'date',
+    tzMode: store.get(KEYS.tzMode) === 'local' ? 'local' : 'their',
     query: '',
     country: '',
   };
@@ -378,7 +581,7 @@
     if (!q) return true;
     const onlineBits = p.circle === 'online'
       ? [p.onlineMeta.username, `@${p.onlineMeta.username}`, p.onlineMeta.platform, p.onlineMeta.timezone,
-        p.onlineMeta.country, countryName(p.onlineMeta.country)]
+        personTimeZone(p), p.onlineMeta.country, countryName(p.onlineMeta.country)]
       : [];
     const hay = [
       p.name, p.description, p.favoriteFood, ...p.likes, ...onlineBits,
@@ -408,11 +611,12 @@
   function onlineInline(p) {
     if (p.circle !== 'online') return '';
     const om = p.onlineMeta;
+    const tz = personTimeZone(p) || om.timezone;
     return [
       om.username ? `@${om.username}` : null,
       om.country ? countryName(om.country) : null,
       om.platform || null,
-      om.timezone || null,
+      tz || null,
     ].filter(Boolean).join(' · ');
   }
 
@@ -429,10 +633,11 @@
     revealIndex = 0;
 
     const app = $('#app');
+    const now = new Date();
     const today = startOfToday();
     const list = scoped()
-      .map((p) => ({ p, n: nextBirthday(p, today) }))
-      .sort((a, b) => a.n.days - b.n.days || a.p.name.localeCompare(b.p.name));
+      .map((p) => ({ p, n: nextBirthday(p, now) }))
+      .sort(compareUpcoming);
 
     const title = state.circle === 'all' ? 'birthdays' : CIRCLES[state.circle].title;
     const dateLabel = `${WEEKDAYS[today.getDay()]} · ${today.getDate()} ${MON[today.getMonth()]} ${today.getFullYear()}`;
@@ -447,10 +652,7 @@
       const next = list.find((e) => e.n.days > 0) || list[0];
       if (next) {
         const nextFlag = flagHtml(personCountry(next.p), 'name-flag');
-        const nextWhen = next.n.days === 0
-          ? `today · ${compactTimer(countdownTarget(next.n), `time left in ${next.p.name}'s birthday`)} left`
-          : `in ${compactTimer(countdownTarget(next.n), `countdown to ${next.p.name}'s birthday`)}`;
-        lede = `${esc(scope)} next up: <strong>${esc(next.p.name)}</strong>${nextFlag} — ${nextWhen}.`;
+        lede = `${esc(scope)} next up: <strong>${esc(next.p.name)}</strong>${nextFlag} — ${esc(countdownLong(next.n.days))}.`;
       } else {
         lede = `${esc(scope)} nobody here yet.`;
       }
@@ -461,11 +663,36 @@
         <div class="halftone halftone-corner" aria-hidden="true"></div>
         <div class="page-head-top">
           <p class="micro">${esc(dateLabel)}</p>
-          ${state.people.length ? `<button class="link-btn" type="button" data-action="add">+ add person <span class="arr" aria-hidden="true">↗</span></button>` : ''}
+          ${state.people.length && corruptedRaw === null ? `<button class="link-btn" type="button" data-action="add">+ add person <span class="arr" aria-hidden="true">↗</span></button>` : ''}
         </div>
         <h1 class="page-title">${esc(title)}</h1>
         <p class="lede">${lede}</p>
       </header>`;
+
+    if (corruptedRaw !== null) {
+      html += `
+        <section class="empty notice"${reveal()} role="alert" aria-labelledby="corruptedTitle">
+          <div class="halftone halftone--dense halftone-floor" aria-hidden="true"></div>
+          <p class="section-label">!! — storage error</p>
+          <h2 id="corruptedTitle">saved data could not be read.</h2>
+          <p class="lede">the browser value at <code>${esc(KEYS.people)}</code> is not valid json. your raw data has been left untouched so nothing is overwritten silently.</p>
+          <div class="actions">
+            <button class="btn btn-primary" type="button" data-action="download-corrupted">download raw backup</button>
+            <button class="link-btn" type="button" data-action="copy-corrupted">copy raw</button>
+            <button class="link-btn" type="button" data-action="reset-corrupted">reset storage</button>
+          </div>
+          <div class="inline-confirm inline-confirm--page" id="corruptedResetConfirm" hidden>
+            <span class="micro">permanently clear ${esc(KEYS.people)} and start fresh?</span>
+            <div class="inline-confirm-actions">
+              <button class="link-btn" type="button" data-action="reset-corrupted-cancel">cancel</button>
+              <button class="btn btn-primary btn-sm" type="button" data-action="reset-corrupted-confirm">confirm reset</button>
+            </div>
+          </div>
+        </section>`;
+      app.innerHTML = html;
+      afterRender(title);
+      return;
+    }
 
     if (!state.people.length) {
       html += `
@@ -530,8 +757,8 @@
                   </div>
                 </div>
                 <div class="feature-date" aria-hidden="true">
-                  <span class="feature-day">${pad2(today.getDate())}</span>
-                  <span class="micro">${MON[today.getMonth()]}</span>
+                  <span class="feature-day">${pad2(n.day)}</span>
+                  <span class="micro">${MON[n.month - 1]}</span>
                 </div>
               </article>`;
             }).join('')}
@@ -571,9 +798,10 @@
                     <button class="stretch-btn" type="button" data-open="${esc(p.id)}">${esc(p.name)}${flagHtml(cc, 'name-flag')}</button>
                   </h3>
                   <p class="micro card-meta">${shortDate(p)}${turn ? ` · ${esc(turn)}` : ''}</p>
-                  <div class="card-timer">
-                    ${idx === 0 ? '<span class="pulse" aria-hidden="true"></span>' : ''}
-                    ${compactTimer(countdownTarget(n), `countdown to ${p.name}'s birthday`)}
+                  <div class="card-timer${idx === 0 ? '' : ' card-timer--calm'}">
+                    ${idx === 0
+                      ? `<span class="pulse" aria-hidden="true"></span>${compactTimer(countdownTarget(n), `countdown to ${p.name}'s birthday`)}`
+                      : calmTimer(countdownTarget(n), `countdown to ${p.name}'s birthday`)}
                   </div>
                   ${footTag ? `<div class="card-foot">${footTag}</div>` : ''}
                 </article>`;
@@ -653,16 +881,17 @@
     renderCountryStrip(scopePeople);
 
     const q = state.query.trim().toLowerCase();
+    const now = new Date();
     const today = startOfToday();
     const list = scopePeople
       .filter((p) => (!state.country || personCountry(p) === state.country) && matchesQuery(p, q))
-      .map((p) => ({ p, n: nextBirthday(p, today) }));
+      .map((p) => ({ p, n: nextBirthday(p, now) }));
 
     const count = $('#resultCount');
     if (count) count.textContent = plural(list.length, 'person', 'people');
 
     if (state.view === 'calendar') {
-      box.innerHTML = renderCalendar(list, today, q || state.country);
+      box.innerHTML = renderCalendar(list, today, q);
       return;
     }
 
@@ -672,7 +901,7 @@
     }
 
     if (state.sort === 'name') list.sort((a, b) => a.p.name.localeCompare(b.p.name));
-    else list.sort((a, b) => a.n.days - b.n.days || a.p.name.localeCompare(b.p.name));
+    else list.sort(compareUpcoming);
 
     const showCircle = state.circle === 'all';
     box.innerHTML = `<ul class="list">${list.map(({ p, n }) => {
@@ -684,9 +913,7 @@
         online || null,
       ].filter(Boolean);
       const hasFoot = p.likes.length > 0 || Boolean(p.favoriteFood);
-      const countHtml = n.days <= 7
-        ? `· ${n.days === 0 ? 'today · ' : ''}${compactTimer(countdownTarget(n), `countdown to ${p.name}'s birthday`)}`
-        : `· ${countdownLong(n.days)}`;
+      const countHtml = `· ${countdownLong(n.days)}`;
 
       return `
       <li>
@@ -715,7 +942,7 @@
   }
 
   function renderCalendar(list, today, q) {
-    if (!list.length && q) return noResults(typeof q === 'string' ? q : '');
+    if (!list.length && (q || state.country)) return noResults(q);
     const currentMonth = today.getMonth() + 1;
     const showCircle = state.circle === 'all';
     return `<div class="month-grid">${MONTHS.map((name, i) => {
@@ -745,8 +972,24 @@
   }
 
   function noResults(q) {
-    if (q) return `<p class="no-results">no matches for “${esc(q)}”. try a name, country, like, or platform.</p>`;
-    if (state.country) return `<p class="no-results">no matches in ${esc(countryName(state.country))}.</p>`;
+    if (q && state.country) {
+      return `<div class="no-results">
+        <p>no matches for “${esc(q)}” in ${flagHtml(state.country)} ${esc(countryName(state.country))}.</p>
+        <button class="link-btn" type="button" data-action="clear-filters">clear filters</button>
+      </div>`;
+    }
+    if (q) {
+      return `<div class="no-results">
+        <p>no matches for “${esc(q)}”. try a name, country, like, or platform.</p>
+        <button class="link-btn" type="button" data-action="clear-filters">clear search</button>
+      </div>`;
+    }
+    if (state.country) {
+      return `<div class="no-results">
+        <p>no matches in ${flagHtml(state.country)} ${esc(countryName(state.country))}.</p>
+        <button class="link-btn" type="button" data-action="clear-filters">clear filter</button>
+      </div>`;
+    }
     const where = state.circle === 'all' ? 'here' : `in ${CIRCLES[state.circle].label}`;
     return `<p class="no-results">nobody ${esc(where)} yet. <button class="link-btn" type="button" data-action="add">add someone <span class="arr" aria-hidden="true">↗</span></button></p>`;
   }
@@ -762,6 +1005,16 @@
         <span class="arrow" aria-hidden="true">→</span>${esc(text)}<span class="count">${counts[id]}</span></a></li>`;
     }).join('');
 
+    const topCircle = $('#topbarCircle');
+    if (topCircle) {
+      topCircle.textContent = state.circle === 'all' ? 'all' : CIRCLES[state.circle].title;
+    }
+
+    const clearItem = $('#clearAllItem');
+    if (clearItem) clearItem.hidden = state.people.length === 0;
+    const clearConfirm = $('#clearAllConfirm');
+    if (clearConfirm) clearConfirm.hidden = true;
+
     $$('[data-view]').forEach((b) => {
       const active = b.dataset.view === state.view;
       b.classList.toggle('is-active', active);
@@ -776,11 +1029,13 @@
   let lastFocus = null;
   let activeDetailId = null;
   let activeCountryClose = null;
+  let pendingImport = null;
   let formDirty = false;
   let discardArmed = false;
   let overlayDown = false;
 
   const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])';
+  const isVisibleFocusable = (el) => Boolean(el) && !el.hidden && !el.closest('[hidden]') && el.offsetParent !== null;
 
   function openModal(inner, { formMode = false, focus = null } = {}) {
     if (modalCloseTimer) {
@@ -814,6 +1069,7 @@
   function closeModal() {
     activeDetailId = null;
     activeCountryClose = null;
+    pendingImport = null;
     formDirty = false;
     discardArmed = false;
     if (!modalEl) return;
@@ -848,22 +1104,36 @@
   }
 
   function trapTab(e) {
-    if (!modalEl || e.key !== 'Tab') return;
-    const items = $$(FOCUSABLE, $('.panel', modalEl)).filter((n) => n.offsetParent !== null);
-    if (!items.length) return;
+    if (e.key !== 'Tab') return;
+    let items = null;
+    if (modalEl) {
+      items = $$(FOCUSABLE, $('.panel', modalEl)).filter(isVisibleFocusable);
+    } else if (document.body.classList.contains('menu-open')) {
+      items = [
+        ...$$(FOCUSABLE, $('.topbar')),
+        ...$$(FOCUSABLE, $('#sidebar')),
+      ].filter(isVisibleFocusable);
+    }
+    if (!items || !items.length) return;
     const first = items[0];
     const last = items[items.length - 1];
+    if (!items.includes(document.activeElement)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+      return;
+    }
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
 
   /* ---------- Detail view ---------- */
-  function openDetail(id) {
+  function openDetail(id, { focus = '[data-action="edit"]' } = {}) {
     const p = byId(id);
     if (!p) return;
     activeDetailId = p.id;
-    const today = startOfToday();
-    const n = nextBirthday(p, today);
+    const now = new Date();
+    const resolvedTz = personTimeZone(p);
+    const n = nextBirthday(p, now);
     const zodiac = zodiacSign(p.birthMonth, p.birthDay);
     const milestone = milestoneCallout(p, n);
     const meta = [
@@ -874,7 +1144,7 @@
 
     const subMeta = [
       bornWeekdayLabel(p),
-      daysSinceLastBirthday(p, today),
+      daysSinceLastBirthday(p, now),
     ].filter(Boolean).join(' · ');
 
     const facts = [];
@@ -899,15 +1169,27 @@
         facts.push(['username', `<button class="copy-btn" type="button" data-copy="${esc(handle)}" title="copy username">${esc(handle)}<span class="micro copy-hint">copy</span></button>`, true]);
       }
       if (om.platform) facts.push(['platform', esc(om.platform)]);
-      if (om.timezone) {
-        const t = timeIn(om.timezone);
-        facts.push(['timezone', `${esc(om.timezone)}${t ? `<span class="micro sub">their time · ${esc(t)}</span>` : ''}`, true]);
+      const tzDisplay = resolvedTz || om.timezone;
+      if (tzDisplay) {
+        const t = timeIn(tzDisplay);
+        facts.push(['timezone', `${esc(tzDisplay)}${t ? `<span class="micro sub">their time · ${esc(t)}</span>` : ''}`, true]);
       }
     }
 
-    const timerCaption = n.days === 0
+    const tzSuffix = resolvedTz ? (n.tz ? ` · ${n.tz}` : ' · your time') : '';
+    const timerCaption = (n.days === 0
       ? 'left in birthday today'
-      : `until ${MON[n.date.getMonth()]} ${pad2(n.date.getDate())} · 00:00`;
+      : `until ${MON[n.month - 1]} ${pad2(n.day)} · 00:00`) + tzSuffix;
+
+    const timerFoot = resolvedTz
+      ? `<div class="cd-foot">
+          <div class="seg seg--sm" role="radiogroup" aria-label="countdown timezone">
+            <button type="button" role="radio" data-tz-mode="their" aria-checked="${state.tzMode === 'their'}" tabindex="${state.tzMode === 'their' ? 0 : -1}">their time</button>
+            <button type="button" role="radio" data-tz-mode="local" aria-checked="${state.tzMode === 'local'}" tabindex="${state.tzMode === 'local' ? 0 : -1}">my time</button>
+          </div>
+          <p class="micro cd-caption">${esc(timerCaption)}</p>
+        </div>`
+      : `<p class="micro cd-caption">${esc(timerCaption)}</p>`;
 
     openModal(`
       <div class="panel-head">
@@ -922,7 +1204,7 @@
       </div>
       ${subMeta ? `<p class="panel-submeta">${esc(subMeta)}</p>` : ''}
       ${blockTimer(countdownTarget(n), `live countdown for ${p.name}`)}
-      <p class="micro cd-caption">${esc(timerCaption)}</p>
+      ${timerFoot}
       ${p.description ? `<p class="serif">${esc(p.description)}</p>` : ''}
       ${facts.length ? `<dl class="facts">${facts.map(([k, v, mono]) => `
         <div class="fact"><dt class="micro">${esc(k)}</dt><dd${mono ? ' class="mono"' : ''}>${v}</dd></div>`).join('')}</dl>` : ''}
@@ -931,7 +1213,7 @@
         <div class="right">
           <button class="btn btn-primary" type="button" data-action="edit" data-id="${esc(p.id)}">edit</button>
         </div>
-      </div>`, { focus: '[data-action="edit"]' });
+      </div>`, { focus });
   }
 
   /* ---------- Delete confirm ---------- */
@@ -1056,12 +1338,11 @@
             </div>
             <div class="field">
               <label class="micro field-label" for="f-tz">timezone</label>
-              <input class="input" id="f-tz" name="timezone" list="tzList" maxlength="40" autocomplete="off" value="${esc(p.onlineMeta.timezone)}" placeholder="UTC+8">
+              <input class="input" id="f-tz" name="timezone" list="tzList" maxlength="40" autocomplete="off" value="${esc(p.onlineMeta.timezone)}" placeholder="Asia/Manila">
             </div>
           </div>
           <datalist id="platformList">${PLATFORMS.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
-          <datalist id="tzList">${['UTC-8', 'UTC-5', 'UTC+0', 'UTC+1', 'UTC+2', 'UTC+5:30', 'UTC+7', 'UTC+8', 'UTC+9', 'UTC+10', 'EST', 'PST', 'CET', 'JST']
-            .map((x) => `<option value="${x}">`).join('')}</datalist>
+          <datalist id="tzList">${IANA_ZONES.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
         </fieldset>
 
         <p class="form-error" id="formError" role="alert"></p>
@@ -1135,9 +1416,13 @@
     const lead = $('#countryLead', picker);
     const clearBtn = $('#countryClear', picker);
     const listbox = $('#countryListbox', picker);
+    const tzInput = $('#f-tz', form);
 
     let matches = COUNTRIES;
     let activeIdx = -1;
+    let autoTz = (hidden.value && tzInput && tzInput.value.trim() === (COUNTRY_TZ[hidden.value] || ''))
+      ? tzInput.value.trim()
+      : '';
 
     const selectCountry = (code) => {
       const valid = COUNTRY_SET.has(code) ? code : '';
@@ -1146,6 +1431,14 @@
       lead.innerHTML = valid ? flagHtml(valid) : '—';
       input.value = valid ? countryName(valid) : '';
       clearBtn.hidden = !valid;
+      if (changed && tzInput) {
+        const cur = tzInput.value.trim();
+        if (!cur || cur === autoTz) {
+          const nextTz = valid ? (COUNTRY_TZ[valid] || '') : '';
+          tzInput.value = nextTz;
+          autoTz = nextTz;
+        }
+      }
       if (changed) onChange();
       closeList(false);
     };
@@ -1305,6 +1598,7 @@
     if (y && new Date(y, m - 1, d) > today) return fail('birthDay', 'that date is in the future.');
 
     const person = normalizePerson({
+      ...(existing || {}),
       id: existing ? existing.id : uid(),
       name, circle,
       birthMonth: m, birthDay: d, birthYear: y,
@@ -1312,7 +1606,10 @@
       likes: get('likes'),
       favoriteFood: get('favoriteFood'),
       onlineMeta: circle === 'online'
-        ? { username: get('username'), platform: get('platform'), timezone: get('timezone'), country: get('country') }
+        ? {
+          ...(existing && existing.onlineMeta ? existing.onlineMeta : {}),
+          username: get('username'), platform: get('platform'), timezone: get('timezone'), country: get('country'),
+        }
         : {},
     });
     if (!person) return fail('name', 'something looks off — please check the fields.');
@@ -1349,6 +1646,71 @@
     toast(`exported ${plural(state.people.length, 'person', 'people')}`);
   }
 
+  function downloadText(filename, content, type = 'text/plain;charset=utf-8') {
+    const blob = new Blob([content], { type });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function openImportModal() {
+    if (!pendingImport) return;
+    const { incoming, skipped } = pendingImport;
+    activeDetailId = null;
+    const skippedNote = skipped ? ` (${skipped} invalid skipped)` : '';
+
+    if (corruptedRaw !== null) {
+      openModal(`
+        <div class="panel-head">
+          <span class="micro">import</span>
+          <button class="icon-btn" type="button" data-action="close" aria-label="close">esc</button>
+        </div>
+        <h2 class="panel-title" id="modalTitle">import ${esc(plural(incoming.length, 'person', 'people'))}?</h2>
+        <p class="lede" style="margin-top:.75rem">ready to import ${esc(plural(incoming.length, 'entry', 'entries'))}${esc(skippedNote)}. your browser currently has unreadable data at <code>${esc(KEYS.people)}</code>.</p>
+        <div class="inline-confirm inline-confirm--modal" id="importReplaceConfirm" hidden>
+          <span class="micro">overwrite corrupted storage with ${esc(plural(incoming.length, 'imported entry', 'imported entries'))}?</span>
+          <div class="inline-confirm-actions">
+            <button class="link-btn" type="button" data-action="import-replace-cancel">cancel</button>
+            <button class="btn btn-primary btn-sm" type="button" data-action="import-replace-confirm">confirm replace</button>
+          </div>
+        </div>
+        <div class="panel-actions">
+          <button class="link-btn" type="button" data-action="close">cancel</button>
+          <div class="right">
+            <button class="btn btn-primary" type="button" data-action="import-replace">replace storage</button>
+          </div>
+        </div>`, { focus: '[data-action="close"]' });
+      return;
+    }
+
+    openModal(`
+      <div class="panel-head">
+        <span class="micro">import</span>
+        <button class="icon-btn" type="button" data-action="close" aria-label="close">esc</button>
+      </div>
+      <h2 class="panel-title" id="modalTitle">import ${esc(plural(incoming.length, 'person', 'people'))}</h2>
+      <p class="lede" style="margin-top:.75rem">you currently have ${esc(plural(state.people.length, 'person', 'people'))} saved${esc(skippedNote)}. merge keeps existing entries; replace wipes them first.</p>
+      <div class="inline-confirm inline-confirm--modal" id="importReplaceConfirm" hidden>
+        <span class="micro">replace all ${esc(plural(state.people.length, 'existing entry', 'existing entries'))} with ${incoming.length} imported?</span>
+        <div class="inline-confirm-actions">
+          <button class="link-btn" type="button" data-action="import-replace-cancel">cancel</button>
+          <button class="btn btn-primary btn-sm" type="button" data-action="import-replace-confirm">confirm replace</button>
+        </div>
+      </div>
+      <div class="panel-actions">
+        <button class="link-btn" type="button" data-action="import-replace">replace all</button>
+        <div class="right">
+          <button class="link-btn" type="button" data-action="close">cancel</button>
+          <button class="btn btn-primary" type="button" data-action="import-merge">merge</button>
+        </div>
+      </div>`, { focus: '[data-action="import-merge"]' });
+  }
+
   function importFile(file) {
     if (!file) return;
     const reader = new FileReader();
@@ -1357,14 +1719,22 @@
         const data = JSON.parse(String(reader.result));
         const raw = Array.isArray(data) ? data : (data && Array.isArray(data.people) ? data.people : null);
         if (!raw) throw new Error('shape');
-        const incoming = raw.map(normalizePerson).filter(Boolean);
-        const map = new Map(state.people.map((p) => [p.id, p]));
-        incoming.forEach((p) => map.set(p.id, p));
-        state.people = Array.from(map.values());
-        savePeople();
-        renderPage({ animate: true });
-        const skipped = raw.length - incoming.length;
-        toast(`imported ${incoming.length}${skipped ? ` · skipped ${skipped}` : ''}`);
+        const normalized = raw.map((r) => normalizePerson(r)).filter(Boolean);
+        const deduped = Array.from(new Map(normalized.map((p) => [p.id, p])).values());
+        const skipped = raw.length - normalized.length;
+        if (!deduped.length) {
+          toast('no valid entries found in file');
+          return;
+        }
+        if (!state.people.length && corruptedRaw === null) {
+          state.people = deduped;
+          savePeople();
+          renderPage({ animate: true });
+          toast(`imported ${deduped.length}${skipped ? ` · skipped ${skipped}` : ''}`);
+          return;
+        }
+        pendingImport = { incoming: deduped, skipped };
+        openImportModal();
       } catch {
         toast('import failed — not a valid export');
       }
@@ -1407,16 +1777,16 @@
       { name: 'pixelmoth', circle: 'online', ...rel(5), birthYear: 2001,
         description: 'Duo partner since the ranked grind. Insanely good at clutches, terrible at sleeping before 4am.',
         likes: ['valorant', 'lofi', 'cats'], favoriteFood: 'Takoyaki',
-        onlineMeta: { username: 'pixelmoth', platform: 'Discord', timezone: 'UTC+9', country: 'JP' } },
+        onlineMeta: { username: 'pixelmoth', platform: 'Discord', timezone: 'Asia/Tokyo', country: 'JP' } },
       { name: 'Lena', circle: 'online', ...rel(-20), birthYear: null,
         description: 'Builds absurd redstone machines and explains them with infinite patience.',
         likes: ['minecraft', 'synthwave'], favoriteFood: 'Pierogi',
-        onlineMeta: { username: 'lenacraft', platform: 'Minecraft', timezone: 'CET', country: 'PL' } },
+        onlineMeta: { username: 'lenacraft', platform: 'Minecraft', timezone: 'Europe/Warsaw', country: 'PL' } },
       { name: 'Oskar', circle: 'online', birthMonth: 7, birthDay: 14, birthYear: 1998,
         description: 'Co-op partner for every survival game released since 2019. Always the one carrying the map.',
         likes: ['survival games', 'metal', 'hiking'], favoriteFood: 'Poutine',
-        onlineMeta: { username: 'oskr', platform: 'Steam', timezone: 'EST', country: 'CA' } },
-    ].map(normalizePerson).filter(Boolean);
+        onlineMeta: { username: 'oskr', platform: 'Steam', timezone: 'America/Toronto', country: 'CA' } },
+    ].map((r) => normalizePerson(r)).filter(Boolean);
   }
 
   /* ---------- Theme ---------- */
@@ -1425,6 +1795,14 @@
     return ['light', 'dark', 'system'].includes(v) ? v : 'system';
   };
   const resolveDark = (choice) => choice === 'dark' || (choice === 'system' && darkScheme.matches);
+
+  function syncTzModeButtons() {
+    $$('[data-tz-mode]').forEach((b) => {
+      const active = b.dataset.tzMode === state.tzMode;
+      b.setAttribute('aria-checked', String(active));
+      b.tabIndex = active ? 0 : -1;
+    });
+  }
 
   function syncThemeButtons() {
     const choice = themeChoice();
@@ -1475,18 +1853,40 @@
 
   /* ---------- Mobile menu ---------- */
   const menuBtn = () => $('.menu-btn');
-  function setMenu(open) {
+  function resetClearConfirm() {
+    const box = $('#clearAllConfirm');
+    if (box) box.hidden = true;
+  }
+
+  function setMenu(open, { restoreFocus = false } = {}) {
+    const wasOpen = document.body.classList.contains('menu-open');
     document.body.classList.toggle('menu-open', open);
+    const main = $('#main');
+    if (main) main.inert = open;
     const b = menuBtn();
     if (b) {
       b.setAttribute('aria-expanded', String(open));
       b.textContent = open ? 'close' : 'menu';
     }
+    if (!open) {
+      resetClearConfirm();
+      if (restoreFocus && wasOpen && isVisibleFocusable(b)) {
+        b.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (!wasOpen) {
+      const sidebar = $('#sidebar');
+      const target = ($('.nav-item.is-active', sidebar) && isVisibleFocusable($('.nav-item.is-active', sidebar))
+        ? $('.nav-item.is-active', sidebar)
+        : $$(FOCUSABLE, sidebar).find(isVisibleFocusable));
+      if (target) target.focus({ preventScroll: true });
+    }
   }
 
   /* ---------- Clipboard ---------- */
-  function copyText(text) {
-    const done = (ok) => toast(ok ? `copied ${text}` : 'could not copy');
+  function copyText(text, label = text) {
+    const done = (ok) => toast(ok ? `copied ${label}` : 'could not copy');
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(() => done(true), () => done(fallbackCopy(text)));
     } else {
@@ -1553,6 +1953,22 @@
     const open = t.closest('[data-open]');
     if (open) { openDetail(open.dataset.open); return; }
 
+    const tzModeBtn = t.closest('[data-tz-mode]');
+    if (tzModeBtn) {
+      const next = tzModeBtn.dataset.tzMode === 'local' ? 'local' : 'their';
+      if (next !== state.tzMode) {
+        const inModal = Boolean(modalEl && modalEl.contains(tzModeBtn));
+        state.tzMode = next;
+        store.set(KEYS.tzMode, state.tzMode);
+        syncTzModeButtons();
+        renderPage({ animate: false });
+        if (activeDetailId) {
+          openDetail(activeDetailId, inModal ? { focus: `[data-tz-mode="${state.tzMode}"]` } : undefined);
+        }
+      }
+      return;
+    }
+
     const themeBtn = t.closest('[data-theme]');
     if (themeBtn) {
       store.set(KEYS.theme, themeBtn.dataset.theme);
@@ -1562,10 +1978,12 @@
 
     const viewBtn = t.closest('[data-view]');
     if (viewBtn) {
+      const wasMenuOpen = document.body.classList.contains('menu-open');
       state.view = viewBtn.dataset.view;
       store.set(KEYS.view, state.view);
       setMenu(false);
       renderPage({ animate: true });
+      if (wasMenuOpen) $('#main')?.focus({ preventScroll: true });
       return;
     }
 
@@ -1582,15 +2000,24 @@
       return;
     }
 
-    const navLink = t.closest('#circleNav a');
-    if (navLink) { setMenu(false); return; }
+    const navLink = t.closest('#circleNav a, .topbar .brand');
+    if (navLink) {
+      const wasMenuOpen = document.body.classList.contains('menu-open');
+      setMenu(false);
+      if (wasMenuOpen) $('#main')?.focus({ preventScroll: true });
+      return;
+    }
 
     const action = t.closest('[data-action]');
     if (!action) return;
     const id = action.dataset.id;
 
     switch (action.dataset.action) {
-      case 'add': setMenu(false); openForm(); break;
+      case 'add':
+        if (corruptedRaw !== null) { toast('resolve corrupted storage first'); break; }
+        setMenu(false);
+        openForm();
+        break;
       case 'edit': openForm(id); break;
       case 'open': requestCloseModal(() => openDetail(id)); break;
       case 'delete': confirmDelete(id); break;
@@ -1603,10 +2030,114 @@
         break;
       }
       case 'close': requestCloseModal(); break;
-      case 'menu': setMenu(!document.body.classList.contains('menu-open')); break;
+      case 'menu': {
+        const isOpen = document.body.classList.contains('menu-open');
+        setMenu(!isOpen, { restoreFocus: isOpen });
+        break;
+      }
       case 'export': setMenu(false); exportData(); break;
       case 'import': setMenu(false); $('#importFile').click(); break;
+      case 'clear-all': {
+        const box = $('#clearAllConfirm');
+        const prompt = $('#clearAllPrompt');
+        if (!box) break;
+        const willShow = box.hidden;
+        if (prompt) prompt.textContent = `remove all ${plural(state.people.length, 'entry', 'entries')}?`;
+        box.hidden = !willShow;
+        if (willShow) $('[data-action="clear-all-cancel"]', box)?.focus({ preventScroll: true });
+        break;
+      }
+      case 'clear-all-cancel':
+        resetClearConfirm();
+        $('[data-action="clear-all"]')?.focus({ preventScroll: true });
+        break;
+      case 'clear-all-confirm':
+        state.people = [];
+        state.query = '';
+        state.country = '';
+        savePeople();
+        setMenu(false);
+        renderPage({ animate: true });
+        toast('all entries cleared');
+        break;
+      case 'import-merge': {
+        if (!pendingImport) break;
+        const { incoming, skipped } = pendingImport;
+        const map = new Map(state.people.map((p) => [p.id, p]));
+        incoming.forEach((p) => map.set(p.id, p));
+        state.people = Array.from(map.values());
+        savePeople();
+        closeModal();
+        renderPage({ animate: true });
+        toast(`imported ${incoming.length}${skipped ? ` · skipped ${skipped}` : ''}`);
+        break;
+      }
+      case 'import-replace': {
+        const box = $('#importReplaceConfirm');
+        if (!box) break;
+        box.hidden = false;
+        $('[data-action="import-replace-cancel"]', box)?.focus({ preventScroll: true });
+        break;
+      }
+      case 'import-replace-cancel': {
+        const box = $('#importReplaceConfirm');
+        if (box) box.hidden = true;
+        $('[data-action="import-replace"]')?.focus({ preventScroll: true });
+        break;
+      }
+      case 'import-replace-confirm': {
+        if (!pendingImport) break;
+        const { incoming, skipped } = pendingImport;
+        corruptedRaw = null;
+        state.people = incoming;
+        state.query = '';
+        state.country = '';
+        savePeople();
+        closeModal();
+        renderPage({ animate: true });
+        toast(`replaced with ${plural(incoming.length, 'person', 'people')}${skipped ? ` · skipped ${skipped}` : ''}`);
+        break;
+      }
+      case 'copy-corrupted':
+        if (corruptedRaw !== null) copyText(corruptedRaw, 'raw data');
+        break;
+      case 'download-corrupted':
+        if (corruptedRaw !== null) {
+          downloadText('birthdays-corrupted-raw.txt', corruptedRaw);
+          toast('downloaded raw backup');
+        }
+        break;
+      case 'reset-corrupted': {
+        const box = $('#corruptedResetConfirm');
+        if (!box) break;
+        box.hidden = false;
+        $('[data-action="reset-corrupted-cancel"]', box)?.focus({ preventScroll: true });
+        break;
+      }
+      case 'reset-corrupted-cancel': {
+        const box = $('#corruptedResetConfirm');
+        if (box) box.hidden = true;
+        $('[data-action="reset-corrupted"]')?.focus({ preventScroll: true });
+        break;
+      }
+      case 'reset-corrupted-confirm':
+        corruptedRaw = null;
+        state.people = [];
+        savePeople();
+        renderPage({ animate: true });
+        toast('storage reset');
+        break;
+      case 'clear-filters': {
+        state.query = '';
+        state.country = '';
+        const searchInput = $('#search');
+        if (searchInput) searchInput.value = '';
+        renderResults();
+        if (searchInput) searchInput.focus({ preventScroll: true });
+        break;
+      }
       case 'sample':
+        if (corruptedRaw !== null) { toast('resolve corrupted storage first'); break; }
         state.people = sampleData();
         savePeople();
         renderPage({ animate: true });
@@ -1648,7 +2179,25 @@
     if (e.key === 'Escape') {
       if (activeCountryClose && activeCountryClose()) { e.preventDefault(); return; }
       if (modalEl) { e.preventDefault(); requestCloseModal(); return; }
-      if (document.body.classList.contains('menu-open')) { setMenu(false); menuBtn()?.focus(); return; }
+      const clearConfirm = $('#clearAllConfirm');
+      if (clearConfirm && !clearConfirm.hidden) {
+        e.preventDefault();
+        resetClearConfirm();
+        $('[data-action="clear-all"]')?.focus({ preventScroll: true });
+        return;
+      }
+      const corruptedConfirm = $('#corruptedResetConfirm');
+      if (corruptedConfirm && !corruptedConfirm.hidden) {
+        e.preventDefault();
+        corruptedConfirm.hidden = true;
+        $('[data-action="reset-corrupted"]')?.focus({ preventScroll: true });
+        return;
+      }
+      if (document.body.classList.contains('menu-open')) {
+        e.preventDefault();
+        setMenu(false, { restoreFocus: true });
+        return;
+      }
       if (e.target.id === 'search' && e.target.value) {
         e.target.value = '';
         state.query = '';
@@ -1672,10 +2221,13 @@
       return;
     }
 
+    if (document.body.classList.contains('menu-open')) return;
+
     if (e.key === '/') {
       const s = $('#search');
       if (s) { e.preventDefault(); s.focus(); s.select(); }
     } else if (e.key === 'n' || e.key === 'N') {
+      if (corruptedRaw !== null) { toast('resolve corrupted storage first'); return; }
       e.preventDefault();
       openForm();
     }
@@ -1700,29 +2252,48 @@
 
   // Keep in sync with other tabs.
   window.addEventListener('storage', (e) => {
-    if (e.key === KEYS.people) { state.people = loadPeople(); renderPage({ animate: false }); }
+    if (e.key === KEYS.people) {
+      state.people = loadPeople();
+      updateStorageStatus();
+      renderPage({ animate: false });
+    }
     if (e.key === KEYS.theme) applyTheme(null);
+    if (e.key === KEYS.tzMode) {
+      state.tzMode = store.get(KEYS.tzMode) === 'local' ? 'local' : 'their';
+      syncTzModeButtons();
+      renderPage({ animate: false });
+      if (activeDetailId) openDetail(activeDetailId);
+    }
   });
 
   /* ---------- Live 1-second countdown & midnight rollover ---------- */
   let lastDay = startOfToday().getTime();
+  let tickTimer = null;
 
   function tickCountdowns() {
     if (document.hidden) return;
+    const now = Date.now();
     const todayTs = startOfToday().getTime();
-    if (todayTs !== lastDay) {
+    const timers = $$('[data-countdown]');
+    const rollover = todayTs !== lastDay || timers.some((el) => {
+      const target = Number(el.dataset.countdown);
+      return Number.isFinite(target) && now >= target;
+    });
+    if (rollover) {
       lastDay = todayTs;
       renderPage({ animate: false });
       if (activeDetailId) openDetail(activeDetailId);
       return;
     }
-    const now = Date.now();
-    for (const el of $$('[data-countdown]')) {
+    for (const el of timers) {
       const target = Number(el.dataset.countdown);
       if (!Number.isFinite(target)) continue;
       const parts = splitMs(target - now);
       if (el.dataset.format === 'compact') {
         const txt = formatCompact(parts);
+        if (el.textContent !== txt) el.textContent = txt;
+      } else if (el.dataset.format === 'calm') {
+        const txt = formatCalm(parts);
         if (el.textContent !== txt) el.textContent = txt;
       } else {
         for (const node of $$('[data-unit]', el)) {
@@ -1734,9 +2305,25 @@
     }
   }
 
-  setInterval(tickCountdowns, 1000);
+  function scheduleNextTick() {
+    clearTimeout(tickTimer);
+    tickTimer = null;
+    if (document.hidden) return;
+    const delay = 1000 - (Date.now() % 1000);
+    tickTimer = setTimeout(() => {
+      tickCountdowns();
+      scheduleNextTick();
+    }, delay);
+  }
+
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) tickCountdowns();
+    if (document.hidden) {
+      clearTimeout(tickTimer);
+      tickTimer = null;
+    } else {
+      tickCountdowns();
+      scheduleNextTick();
+    }
   });
 
   /* ---------- Pixel-font fallback detection ---------- */
@@ -1749,6 +2336,9 @@
   }
 
   /* ---------- Boot ---------- */
+  updateStorageStatus();
   syncThemeButtons();
+  syncTzModeButtons();
   renderPage({ animate: true });
+  scheduleNextTick();
 })();
