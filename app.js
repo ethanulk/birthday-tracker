@@ -1497,9 +1497,11 @@
                 ${MONTHS.map((m, i) => `<option value="${i + 1}"${Number(p.birthMonth) === i + 1 ? ' selected' : ''}>${m}</option>`).join('')}
               </select>
             </div>
-            <div>
+            <div class="select">
               <label class="visually-hidden" for="f-day">day</label>
-              <input class="input" id="f-day" name="birthDay" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" autocomplete="off" placeholder="day" value="${esc(p.birthDay)}">
+              <select class="input" id="f-day" name="birthDay">
+                <option value="">day</option>
+              </select>
             </div>
             <div>
               <label class="visually-hidden" for="f-year">year (optional)</label>
@@ -1597,6 +1599,7 @@
       </form>`, { formMode: true });
 
     const form = $('#personForm', panel);
+    const month = $('#f-month', form);
     const day = $('#f-day', form);
     const year = $('#f-year', form);
     const likesInput = $('#f-likes', form);
@@ -1608,6 +1611,19 @@
     const sanitizeDigits = (el) => {
       const clean = el.value.replace(/\D+/g, '');
       if (el.value !== clean) el.value = clean;
+    };
+    const syncDayOptions = (preferredDay = null) => {
+      const m = parseInt(month.value, 10);
+      const yRaw = year.value.trim();
+      const y = /^\d{4}$/.test(yRaw) ? parseInt(yRaw, 10) : null;
+      const max = (m >= 1 && m <= 12) ? daysInMonth(m, y) : 31;
+      const currentVal = preferredDay !== null ? preferredDay : parseInt(day.value, 10);
+      let opts = '<option value="">day</option>';
+      for (let d = 1; d <= max; d += 1) opts += `<option value="${d}">${d}</option>`;
+      day.innerHTML = opts;
+      day.value = (Number.isInteger(currentVal) && currentVal >= 1)
+        ? String(Math.min(currentVal, max))
+        : '';
     };
     const syncLikesPreview = () => {
       likesPreview.innerHTML = parseLikes(likesInput.value)
@@ -1659,8 +1675,10 @@
       }
     };
 
-    day.addEventListener('input', () => sanitizeDigits(day));
-    year.addEventListener('input', () => sanitizeDigits(year));
+    syncDayOptions(p.birthDay ? Number(p.birthDay) : null);
+    month.addEventListener('change', () => syncDayOptions());
+    year.addEventListener('input', () => { sanitizeDigits(year); syncDayOptions(); });
+    year.addEventListener('change', () => syncDayOptions());
     likesInput.addEventListener('input', syncLikesPreview);
     if (tzInput) {
       tzInput.addEventListener('input', updateTzPreview);
@@ -1672,6 +1690,10 @@
 
     form.addEventListener('change', (e) => {
       markDirty();
+      if (e.target.getAttribute('aria-invalid') === 'true') {
+        e.target.removeAttribute('aria-invalid');
+        $('#formError', form).textContent = '';
+      }
       if (e.target.name === 'circle') {
         const isOnline = e.target.value === 'online';
         $('#onlineFields', form).hidden = !isOnline;
@@ -1875,7 +1897,8 @@
       return fail('birthYear', `year must be between 1900 and ${thisYear}.`);
     }
     const dim = daysInMonth(m, y);
-    if (!d || d < 1 || d > dim) {
+    if (!d) return fail('birthDay', 'pick a birth day.');
+    if (d < 1 || d > dim) {
       return fail('birthDay', `${MONTHS[m - 1]} has ${dim} days${y ? ` in ${y}` : ''}.`);
     }
     if (y && new Date(y, m - 1, d) > today) return fail('birthDay', 'that date is in the future.');
