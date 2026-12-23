@@ -14,8 +14,32 @@
     view: 'bt:view',
     sort: 'bt:sort',
     tzMode: 'bt:tzMode',
+    sound: 'bt:sound',
     lastExportAt: 'bt:lastExportAt',
     lastModifiedAt: 'bt:lastModifiedAt',
+  };
+
+  // Tactile Web Audio micro-sound parameters (zero external audio files).
+  const SOUND = {
+    noiseBufferMs: 30,
+    hoverFreq: 3800,
+    hoverQ: 1.3,
+    hoverGain: 0.55,
+    hoverMs: 14,
+    hoverBodyStartFreq: 1800,
+    hoverBodyEndFreq: 680,
+    hoverBodyGain: 0.1,
+    hoverBodyMs: 10,
+    hoverThrottleMs: 50,
+    clickSnapFreq: 3000,
+    clickSnapQ: 1.2,
+    clickSnapGain: 0.95,
+    clickSnapMs: 16,
+    clickBodyStartFreq: 1150,
+    clickBodyEndFreq: 160,
+    clickBodyGain: 0.35,
+    clickBodyMs: 22,
+    clickBodyType: 'triangle',
   };
 
   const CIRCLES = {
@@ -198,6 +222,199 @@
 
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const darkScheme = window.matchMedia('(prefers-color-scheme: dark)');
+
+  /* ---------- Tactile UI Micro-Sounds (Web Audio API) ---------- */
+  const INTERACTIVE_SEL = 'button, a[href], select, .nav-item, .card, .feature, .entry, .month-item, .tag-btn, .country-opt, .seg > label';
+  let audioCtx = null;
+  let noiseBuffer = null;
+  let soundEnabled = true;
+  let lastHoveredEl = null;
+  let lastHoverAt = 0;
+
+  const canPlaySound = () => soundEnabled && !reduceMotion.matches;
+
+  function getNoiseBuffer(ctx) {
+    if (noiseBuffer) return noiseBuffer;
+    try {
+      const len = Math.max(1, Math.floor((ctx.sampleRate * SOUND.noiseBufferMs) / 1000));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i += 1) data[i] = Math.random() * 2 - 1;
+      noiseBuffer = buf;
+    } catch {
+      return null;
+    }
+    return noiseBuffer;
+  }
+
+  function ensureAudio(unlock = false) {
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return null;
+    if (!audioCtx) {
+      try {
+        audioCtx = new Ctor();
+        getNoiseBuffer(audioCtx);
+      } catch {
+        return null;
+      }
+    }
+    if (unlock && audioCtx.state === 'suspended') {
+      try { audioCtx.resume().catch(() => {}); } catch { /* ignore */ }
+    }
+    return audioCtx;
+  }
+
+  function playNoiseBurst(ctx, now, { freq, q, gain, ms }) {
+    const buf = getNoiseBuffer(ctx);
+    if (!buf) return;
+    const dur = ms / 1000;
+    const src = ctx.createBufferSource();
+    const filter = ctx.createBiquadFilter();
+    const amp = ctx.createGain();
+    src.buffer = buf;
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(freq, now);
+    filter.Q.setValueAtTime(q, now);
+    amp.gain.setValueAtTime(0.0001, now);
+    amp.gain.linearRampToValueAtTime(gain, now + 0.0005);
+    amp.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(filter);
+    filter.connect(amp);
+    amp.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + dur + 0.004);
+    src.onended = () => { src.disconnect(); filter.disconnect(); amp.disconnect(); };
+  }
+
+  function playBodyTone(ctx, now, { startFreq, endFreq, gain, ms, type = 'triangle' }) {
+    const dur = ms / 1000;
+    const osc = ctx.createOscillator();
+    const amp = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+    amp.gain.setValueAtTime(0.0001, now);
+    amp.gain.linearRampToValueAtTime(gain, now + 0.0005);
+    amp.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(amp);
+    amp.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.004);
+    osc.onended = () => { osc.disconnect(); amp.disconnect(); };
+  }
+
+  function synthHover(ctx) {
+    try {
+      const now = ctx.currentTime;
+      playNoiseBurst(ctx, now, {
+        freq: SOUND.hoverFreq,
+        q: SOUND.hoverQ,
+        gain: SOUND.hoverGain,
+        ms: SOUND.hoverMs,
+      });
+      playBodyTone(ctx, now, {
+        startFreq: SOUND.hoverBodyStartFreq,
+        endFreq: SOUND.hoverBodyEndFreq,
+        gain: SOUND.hoverBodyGain,
+        ms: SOUND.hoverBodyMs,
+        type: 'triangle',
+      });
+    } catch { /* ignore autoplay/audio errors */ }
+  }
+
+  function synthClick(ctx) {
+    try {
+      const now = ctx.currentTime;
+      // Layer 1: crisp bandpass noise snap transient
+      playNoiseBurst(ctx, now, {
+        freq: SOUND.clickSnapFreq,
+        q: SOUND.clickSnapQ,
+        gain: SOUND.clickSnapGain,
+        ms: SOUND.clickSnapMs,
+      });
+      // Layer 2: short triangle body drop for physical clack weight
+      playBodyTone(ctx, now, {
+        startFreq: SOUND.clickBodyStartFreq,
+        endFreq: SOUND.clickBodyEndFreq,
+        gain: SOUND.clickBodyGain,
+        ms: SOUND.clickBodyMs,
+        type: SOUND.clickBodyType,
+      });
+    } catch { /* ignore autoplay/audio errors */ }
+  }
+
+  function playHover() {
+    if (!canPlaySound()) return;
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    synthHover(audioCtx);
+  }
+
+  function playClick() {
+    if (!canPlaySound()) return;
+    const ctx = ensureAudio(true);
+    if (!ctx) return;
+    if (ctx.state === 'running') {
+      synthClick(ctx);
+    } else if (ctx.state === 'suspended') {
+      ctx.resume().then(() => {
+        if (canPlaySound()) synthClick(ctx);
+      }).catch(() => {});
+    }
+  }
+
+  function interactiveTarget(node) {
+    if (!node || typeof node.closest !== 'function') return null;
+    const raw = node.closest(INTERACTIVE_SEL);
+    if (!raw) return null;
+    const el = raw.classList.contains('stretch-btn') ? (raw.closest('.card, .feature, .entry') || raw) : raw;
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true' || el.matches(':disabled')) return null;
+    return el;
+  }
+
+  function syncSoundButtons() {
+    $$('[data-action="toggle-sound"]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(soundEnabled));
+      if (btn.classList.contains('sound-icon-btn')) {
+        btn.classList.toggle('is-muted', !soundEnabled);
+        btn.setAttribute('aria-label', soundEnabled ? 'mute UI sounds' : 'unmute UI sounds');
+        btn.setAttribute('title', soundEnabled ? 'sound: on' : 'sound: off');
+      } else {
+        btn.textContent = soundEnabled ? 'sound: on' : 'sound: off';
+      }
+    });
+  }
+
+  const unlockAudio = () => {
+    if (!canPlaySound()) return;
+    if (audioCtx && audioCtx.state === 'running') return;
+    ensureAudio(true);
+  };
+  document.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
+  document.addEventListener('keydown', unlockAudio, { capture: true, passive: true });
+
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType === 'touch') return;
+    const el = interactiveTarget(e.target);
+    if (!el) { lastHoveredEl = null; return; }
+    if (el === lastHoveredEl) return;
+    lastHoveredEl = el;
+    const now = performance.now();
+    if (now - lastHoverAt < SOUND.hoverThrottleMs) return;
+    lastHoverAt = now;
+    playHover();
+  }, { passive: true });
+
+  document.addEventListener('pointerout', (e) => {
+    if (lastHoveredEl && (!e.relatedTarget || !lastHoveredEl.contains(e.relatedTarget))) {
+      lastHoveredEl = null;
+    }
+  }, { passive: true });
+
+  document.addEventListener('click', (e) => {
+    const el = interactiveTarget(e.target);
+    if (!el || el.closest('[data-action="toggle-sound"]')) return;
+    playClick();
+  }, true);
 
   const store = {
     get(key, fallback = null) {
@@ -2590,6 +2807,12 @@
         setMenu(false);
         openShortcutsModal();
         break;
+      case 'toggle-sound':
+        soundEnabled = !soundEnabled;
+        store.set(KEYS.sound, soundEnabled ? 'on' : 'off');
+        syncSoundButtons();
+        if (soundEnabled) playClick();
+        break;
       case 'edit': openForm(id); break;
       case 'open': requestCloseModal(() => openDetail(id)); break;
       case 'delete': confirmDelete(id); break;
@@ -2882,6 +3105,10 @@
       updateBackupStatus();
     }
     if (e.key === KEYS.theme) applyTheme(null);
+    if (e.key === KEYS.sound) {
+      soundEnabled = store.get(KEYS.sound) !== 'off';
+      syncSoundButtons();
+    }
     if (e.key === KEYS.tzMode) {
       state.tzMode = store.get(KEYS.tzMode) === 'local' ? 'local' : 'their';
       syncTzModeButtons();
@@ -2971,9 +3198,11 @@
   }
 
   /* ---------- Boot ---------- */
+  soundEnabled = store.get(KEYS.sound) !== 'off';
   updateStorageStatus();
   syncThemeButtons();
   syncTzModeButtons();
+  syncSoundButtons();
   renderPage({ animate: true });
   scheduleNextTick();
 })();

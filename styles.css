@@ -346,6 +346,13 @@ kbd { font: inherit; }
   min-height: 2.25rem;
   padding: 0 0.2rem;
 }
+.sound-icon-btn { color: rgb(var(--g500)); }
+.sound-icon-btn:hover { color: rgb(var(--ink)); }
+.sound-svg { width: 15px; height: 15px; display: block; }
+.sound-mute { display: none; }
+.sound-icon-btn.is-muted { color: rgb(var(--g400)); }
+.sound-icon-btn.is-muted .sound-wave { display: none; }
+.sound-icon-btn.is-muted .sound-mute { display: inline; }
 .topbar-sep {
   width: 1px;
   height: 0.9rem;
@@ -501,7 +508,15 @@ body.menu-open .nav-item { font-size: 15px; padding: 0.45rem 0; }
 }
 .status.is-warn { color: rgb(var(--ink)); }
 .status.is-warn .pulse { animation: none; opacity: 0.35; }
+.side-util-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.side-sound,
 .side-keys { color: rgb(var(--g400)); }
+.side-sound[aria-pressed="true"] { color: rgb(var(--g500)); }
+.side-dot { color: rgb(var(--g300)); }
 .backup-status {
   margin-top: 0.45rem;
   color: rgb(var(--g400));

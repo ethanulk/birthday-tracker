@@ -39,6 +39,14 @@
       <span class="micro topbar-circle" id="topbarCircle">all</span>
     </div>
     <div class="topbar-actions">
+      <button class="link-btn topbar-btn sound-icon-btn" type="button" id="topbarSound" data-action="toggle-sound" aria-pressed="true" aria-label="mute UI sounds" title="sound: on">
+        <svg class="sound-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M2.5 6.2h2.4L8.2 3.5v9L4.9 9.8H2.5z"/>
+          <path class="sound-wave" d="M10.7 5.7a3.3 3.3 0 0 1 0 4.6M12.6 4a5.7 5.7 0 0 1 0 8"/>
+          <path class="sound-mute" d="M10.8 6.2l3.4 3.6m0-3.6l-3.4 3.6"/>
+        </svg>
+      </button>
+      <span class="topbar-sep" aria-hidden="true"></span>
       <button class="link-btn topbar-btn" type="button" id="topbarView" data-action="toggle-view" aria-label="switch to calendar view">cal</button>
       <span class="topbar-sep" aria-hidden="true"></span>
       <button class="link-btn topbar-btn" type="button" data-action="add">+ add</button>
@@ -102,7 +110,11 @@
       </div>
       <div class="side-meta-row">
         <p class="micro status" id="storageStatusWrap"><span class="pulse" aria-hidden="true"></span><span id="storageStatus">checking…</span></p>
-        <button class="micro backup-link side-keys" type="button" data-action="shortcuts" title="keyboard shortcuts (?)">keys ?</button>
+        <div class="side-util-actions">
+          <button class="micro backup-link side-sound" type="button" data-action="toggle-sound" aria-pressed="true" title="toggle UI sounds">sound: on</button>
+          <span class="micro side-dot" aria-hidden="true">·</span>
+          <button class="micro backup-link side-keys" type="button" data-action="shortcuts" title="keyboard shortcuts (?)">keys ?</button>
+        </div>
       </div>
       <p class="micro backup-status" id="backupStatus" hidden></p>
       <p class="micro credit">flags · <a href="https://github.com/twitter/twemoji" target="_blank" rel="noopener">twemoji ↗</a> cc-by 4.0</p>
