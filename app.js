@@ -62,6 +62,12 @@
   const PLATFORMS = ['Discord', 'Roblox', 'Steam', 'Minecraft', 'Twitch', 'Instagram',
     'X / Twitter', 'Reddit', 'TikTok', 'YouTube', 'Xbox', 'PlayStation', 'Valorant'];
 
+  const SOCIAL_PLATFORMS = [
+    { key: 'discord', label: 'discord', title: 'Discord', field: 'socialDiscord', placeholder: 'https://discord.com/users/…' },
+    { key: 'instagram', label: 'instagram', title: 'Instagram', field: 'socialInstagram', placeholder: 'https://instagram.com/…' },
+    { key: 'tiktok', label: 'tiktok', title: 'TikTok', field: 'socialTiktok', placeholder: 'https://tiktok.com/@…' },
+  ];
+
   // Default IANA timezone per ISO 3166-1 alpha-2 country code so Intl handles DST automatically.
   const COUNTRY_TZ = {
     AD: 'Europe/Andorra', AE: 'Asia/Dubai', AF: 'Asia/Kabul', AG: 'America/Antigua', AI: 'America/Anguilla',
@@ -519,8 +525,51 @@
     return Number.isInteger(y) && y >= 1900 && y <= 2999 ? y : null;
   }
 
+  function normalizeSocialUrl(raw) {
+    const s = String(raw ?? '').trim().slice(0, 300);
+    if (!s) return '';
+    if (/\s/.test(s) || s.startsWith('/')) return null;
+    let candidate;
+    if (/^https?:\/\//i.test(s)) {
+      candidate = s;
+    } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s)) {
+      return null;
+    } else {
+      candidate = `https://${s}`;
+    }
+    try {
+      const url = new URL(candidate);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+      const host = url.hostname;
+      if (!host || !host.includes('.') || host.startsWith('.') || host.endsWith('.')) return null;
+      return url.href;
+    } catch {
+      return null;
+    }
+  }
+
+  function parseSocials(raw) {
+    if (!raw || typeof raw !== 'object') return {};
+    const out = {};
+    for (const { key } of SOCIAL_PLATFORMS) {
+      const normalized = normalizeSocialUrl(raw[key]);
+      if (normalized) out[key] = normalized;
+    }
+    return out;
+  }
+
   const personGiftIdeas = (p) => (p && Array.isArray(p.giftIdeas) ? p.giftIdeas : []);
   const personWishedYear = (p) => (p && Number.isInteger(p.wishedYear) ? p.wishedYear : null);
+  const personSocials = (p) => {
+    const raw = p && p.socials && typeof p.socials === 'object' ? p.socials : null;
+    if (!raw) return [];
+    const items = [];
+    for (const platform of SOCIAL_PLATFORMS) {
+      const url = normalizeSocialUrl(raw[platform.key]);
+      if (url) items.push({ platform, url });
+    }
+    return items;
+  };
   const currentYearFor = (p, now = new Date()) => todayYmd(now, activeTimeZone(p)).year;
   const isWishedThisYear = (p, now = new Date()) => personWishedYear(p) === currentYearFor(p, now);
   const clonePerson = (p) => (typeof structuredClone === 'function' ? structuredClone(p) : JSON.parse(JSON.stringify(p)));
@@ -554,6 +603,7 @@
     const likes = parseLikes(r.likes);
     const giftIdeas = parseGiftIdeas(r.giftIdeas);
     const wishedYear = parseWishedYear(r.wishedYear);
+    const socials = parseSocials(r.socials);
     const om = (r.onlineMeta && typeof r.onlineMeta === 'object') ? r.onlineMeta : {};
     const country = String(om.country ?? '').trim().toUpperCase();
     const normalizedMeta = {
@@ -581,6 +631,8 @@
     else delete out.giftIdeas;
     if (wishedYear !== null) out.wishedYear = wishedYear;
     else delete out.wishedYear;
+    if (Object.keys(socials).length) out.socials = socials;
+    else delete out.socials;
     return out;
   }
 
@@ -662,7 +714,8 @@
         personTimeZone(p), p.onlineMeta.country, countryName(p.onlineMeta.country)]
       : [];
     const hay = [
-      p.name, p.description, p.favoriteFood, ...p.likes, ...personGiftIdeas(p), ...onlineBits,
+      p.name, p.description, p.favoriteFood, ...p.likes, ...personGiftIdeas(p),
+      ...personSocials(p).flatMap((s) => [s.platform.label, s.url]), ...onlineBits,
       CIRCLES[p.circle].label, MONTHS[p.birthMonth - 1], MON[p.birthMonth - 1],
       zodiacSign(p.birthMonth, p.birthDay),
     ].join(' ').toLowerCase();
@@ -1254,6 +1307,7 @@
     const curYear = currentYearFor(p, now);
     const wished = isWishedThisYear(p, now);
     const gifts = personGiftIdeas(p);
+    const socials = personSocials(p);
     const zodiac = zodiacSign(p.birthMonth, p.birthDay);
     const milestone = milestoneCallout(p, n);
     const meta = [
@@ -1332,6 +1386,8 @@
       ${blockTimer(countdownTarget(n), `live countdown for ${p.name}`)}
       ${timerFoot}
       ${p.description ? `<p class="serif">${esc(p.description)}</p>` : ''}
+      ${socials.length ? `<div class="social-links" aria-label="social links">${socials.map(({ platform, url }) => `
+        <a class="social-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${esc(platform.title)} link in a new tab">${esc(platform.label)} <span class="arr" aria-hidden="true">↗</span></a>`).join('')}</div>` : ''}
       ${facts.length ? `<dl class="facts">${facts.map(([k, v, mono]) => `
         <div class="fact"><dt class="micro">${esc(k)}</dt><dd${mono ? ' class="mono"' : ''}>${v}</dd></div>`).join('')}</dl>` : ''}
       <div class="panel-actions">
@@ -1404,6 +1460,7 @@
       favoriteFood: '', onlineMeta: { username: '', platform: '', timezone: '', country: '' },
     };
     const initCountry = p.onlineMeta.country || '';
+    const initSocials = parseSocials(p.socials);
     const formYear = existing ? currentYearFor(existing) : new Date().getFullYear();
     const wishedChecked = existing ? isWishedThisYear(existing) : false;
 
@@ -1482,6 +1539,15 @@
           <label class="micro field-label" for="f-gifts">gift ideas <span class="opt">· optional · one per line or comma</span></label>
           <textarea class="input input--sm" id="f-gifts" name="giftIdeas" maxlength="600" placeholder="matcha whisk, film roll…">${esc(personGiftIdeas(p).join('\n'))}</textarea>
         </div>
+
+        <fieldset class="field social-fields">
+          <legend class="micro field-label">social links <span class="opt">· optional</span></legend>
+          ${SOCIAL_PLATFORMS.map((sp) => `
+          <div class="social-input-row">
+            <label class="social-input-label" for="f-${sp.field}"><span class="micro">${esc(sp.label)}</span></label>
+            <input class="input" id="f-${sp.field}" name="${sp.field}" type="text" inputmode="url" maxlength="300" autocomplete="off" spellcheck="false" value="${esc(initSocials[sp.key] || '')}" placeholder="${esc(sp.placeholder)}">
+          </div>`).join('')}
+        </fieldset>
 
         <fieldset class="field online-fields" id="onlineFields"${p.circle === 'online' ? '' : ' hidden'}>
           <legend class="visually-hidden">online details</legend>
@@ -1814,6 +1880,17 @@
     }
     if (y && new Date(y, m - 1, d) > today) return fail('birthDay', 'that date is in the future.');
 
+    const nextSocials = {};
+    for (const sp of SOCIAL_PLATFORMS) {
+      const rawUrl = get(sp.field);
+      if (!rawUrl) continue;
+      const normalizedUrl = normalizeSocialUrl(rawUrl);
+      if (!normalizedUrl) {
+        return fail(sp.field, `enter a valid http(s) url for ${sp.label}.`);
+      }
+      nextSocials[sp.key] = normalizedUrl;
+    }
+
     const nextOnlineMeta = circle === 'online'
       ? {
         ...(existing && existing.onlineMeta ? existing.onlineMeta : {}),
@@ -1832,6 +1909,7 @@
       favoriteFood: get('favoriteFood'),
       giftIdeas: get('giftIdeas'),
       wishedYear: wishedChecked ? targetYear : null,
+      socials: nextSocials,
       onlineMeta: nextOnlineMeta,
     });
     if (!person) return fail('name', 'something looks off — please check the fields.');
@@ -1998,6 +2076,7 @@
       favoriteFood: p.favoriteFood || '',
       giftIdeas: personGiftIdeas(p),
       wishedYear: personWishedYear(p),
+      socials: parseSocials(p.socials),
       onlineMeta: p.circle === 'online'
         ? {
           username: p.onlineMeta?.username || '',

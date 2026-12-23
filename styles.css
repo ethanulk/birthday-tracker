@@ -1454,6 +1454,32 @@ html.dark .panel--form .panel-actions { border-top-color: rgb(var(--g300)); }
   color: rgb(var(--g400));
 }
 
+.social-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 1.25rem;
+  margin-top: 1rem;
+}
+.social-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3rem;
+  font: 400 13px/1.4 var(--font-mono);
+  text-transform: lowercase;
+  color: rgb(var(--g500));
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 200ms ease;
+}
+.social-link:hover { color: rgb(var(--ink)); }
+.social-link .arr {
+  display: inline-block;
+  font-size: 11px;
+  transition: transform 200ms var(--ease);
+}
+.social-link:hover .arr { transform: translate(2px, -2px); }
+
 .import-preview {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1522,10 +1548,25 @@ html.dark .form-divider::after { background: rgb(var(--g300)); }
 .field-row-food { align-items: end; }
 .check-row--inline { min-height: 2.35rem; }
 
+.social-fields { gap: 0.5rem; }
+.social-input-row {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+}
+.social-input-label {
+  display: inline-flex;
+  align-items: center;
+  color: rgb(var(--g500));
+}
+.social-input-label .micro { color: inherit; }
+
 @media (max-width: 380px) {
   .field-row { grid-template-columns: 1fr 1fr; }
   .field-row > :first-child { grid-column: 1 / -1; }
   .field-row-2 { grid-template-columns: 1fr; }
+  .social-input-row { grid-template-columns: 1fr; gap: 0.25rem; }
 }
 
 .input {

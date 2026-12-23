@@ -1,4 +1,4 @@
-const CACHE = 'bt-static-v1.2.0';
+const CACHE = 'bt-static-v1.2.1';
 const ASSETS = [
   './',
   './index.html',
@@ -39,18 +39,31 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  // Cache-first for static fonts/icons; network-first (with offline cache fallback) for app shell files.
+  const isImmutable = url.pathname.includes('/fonts/') || url.pathname.endsWith('/icon.svg');
+  if (isImmutable) {
+    event.respondWith(
+      caches.match(request).then((cached) => cached || fetch(request).then((response) => {
+        if (response && response.status === 200 && response.type === 'basic') {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
+        }
+        return response;
+      })),
+    );
+    return;
+  }
+
   event.respondWith(
-    caches.match(request, { ignoreSearch: request.mode === 'navigate' }).then((cached) => {
-      if (cached) return cached;
-      return fetch(request)
-        .then((response) => {
-          if (response && response.status === 200 && response.type === 'basic') {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
-          }
-          return response;
-        })
-        .catch(() => (request.mode === 'navigate' ? caches.match('./index.html') : Response.error()));
-    }),
+    fetch(request)
+      .then((response) => {
+        if (response && response.status === 200 && response.type === 'basic') {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
+        }
+        return response;
+      })
+      .catch(() => caches.match(request, { ignoreSearch: request.mode === 'navigate' })
+        .then((cached) => cached || (request.mode === 'navigate' ? caches.match('./index.html') : Response.error()))),
   );
 });
