@@ -671,8 +671,12 @@
 
   const initials = (name) => {
     const parts = name.trim().split(/\s+/).filter(Boolean);
-    const chars = parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : name.slice(0, 2);
-    return chars.toLowerCase();
+    if (parts.length > 1) {
+      const first = Array.from(parts[0])[0] || '';
+      const last = Array.from(parts[parts.length - 1])[0] || '';
+      return (first + last).toLowerCase();
+    }
+    return Array.from(name.trim()).slice(0, 2).join('').toLowerCase();
   };
 
   /* ---------- Render: shared bits ---------- */
@@ -901,7 +905,10 @@
       <section class="section"${reveal()} aria-labelledby="resultsLabel">
         <div class="section-head">
           <h2 class="section-label" id="resultsLabel">${label(isCal ? 'calendar' : 'everyone')}</h2>
-          <span class="micro" id="resultCount" aria-live="polite"></span>
+          <div class="section-head-meta">
+            <button class="link-btn filter-clear-btn" id="clearFiltersBtn" type="button" data-action="clear-filters" hidden>clear</button>
+            <span class="micro" id="resultCount" aria-live="polite"></span>
+          </div>
         </div>
         <div id="countryStrip"></div>
         <div class="toolbar">
@@ -973,6 +980,14 @@
 
     const count = $('#resultCount');
     if (count) count.textContent = plural(list.length, 'person', 'people');
+    const clearBtn = $('#clearFiltersBtn');
+    if (clearBtn) {
+      const hasFilter = Boolean(q || state.country);
+      clearBtn.hidden = !hasFilter;
+      if (hasFilter) {
+        clearBtn.textContent = (q && state.country) ? 'clear filters' : (q ? 'clear search' : 'clear filter');
+      }
+    }
 
     if (state.view === 'calendar') {
       box.innerHTML = renderCalendar(list, today, q);
@@ -1041,18 +1056,26 @@
         <article class="month${isCurrent ? ' is-current' : ''}${people.length ? '' : ' is-empty'}" aria-label="${name}">
           <header class="month-head">
             <h3 class="section-label">${pad2(m)} — ${MON[i]}</h3>
-            ${isCurrent
-              ? `<span class="micro month-now"><span class="pulse" aria-hidden="true"></span>now</span>`
-              : `<span class="micro">${people.length || ''}</span>`}
+            <div class="month-head-right">
+              ${isCurrent
+                ? `<span class="micro month-now"><span class="pulse" aria-hidden="true"></span>now</span>`
+                : (people.length ? `<span class="micro">${people.length}</span>` : '')}
+              <button class="month-add" type="button" data-action="add-month" data-month="${m}" aria-label="add birthday in ${name}" title="add birthday in ${name}">+</button>
+            </div>
           </header>
-          ${people.length ? `<ul class="month-list">${people.map(({ p }) => `
+          ${people.length ? `<ul class="month-list">${people.map(({ p, n }) => {
+            const isToday = n.days === 0;
+            return `
             <li>
-              <button class="month-item" type="button" data-open="${esc(p.id)}">
+              <button class="month-item${isToday ? ' is-today' : ''}" type="button" data-open="${esc(p.id)}">
                 <span class="d">${pad2(p.birthDay)}</span>
                 <span class="n">${esc(p.name)}${flagHtml(personCountry(p), 'name-flag')}</span>
-                ${showCircle ? `<span class="c">${CIRCLES[p.circle].short}</span>` : '<span></span>'}
+                ${isToday
+                  ? '<span class="month-today"><span class="pulse" aria-hidden="true"></span>today</span>'
+                  : (showCircle ? `<span class="c">${CIRCLES[p.circle].short}</span>` : '<span></span>')}
               </button>
-            </li>`).join('')}</ul>` : '<p class="micro">— none</p>'}
+            </li>`;
+          }).join('')}</ul>` : '<p class="micro">— none</p>'}
         </article>`;
     }).join('')}</div>`;
   }
@@ -1330,14 +1353,44 @@
       </div>`, { focus: '[data-action="open"]' });
   }
 
+  /* ---------- Shortcuts modal ---------- */
+  function openShortcutsModal() {
+    activeDetailId = null;
+    const rows = [
+      ['/', 'focus search'],
+      ['n', 'add a new person'],
+      ['e', 'edit open person'],
+      ['?', 'toggle shortcuts'],
+      ['esc', 'close modal, menu, or clear filter'],
+      ['← → ↑ ↓', 'switch segmented controls / options'],
+      ['tab', 'cycle focus inside dialog or menu'],
+    ];
+    openModal(`
+      <div class="panel-head" data-shortcuts-modal>
+        <span class="micro">keyboard</span>
+        <button class="icon-btn" type="button" data-action="close" aria-label="close">esc</button>
+      </div>
+      <h2 class="panel-title" id="modalTitle">shortcuts</h2>
+      <dl class="facts">
+        ${rows.map(([k, desc]) => `
+        <div class="fact"><dt><kbd class="shortcut-kbd">${esc(k)}</kbd></dt><dd>${esc(desc)}</dd></div>`).join('')}
+      </dl>
+      <div class="panel-actions">
+        <span class="micro">local-first · v${VERSION}</span>
+        <div class="right">
+          <button class="btn btn-primary" type="button" data-action="close">done</button>
+        </div>
+      </div>`, { focus: '[data-action="close"]' });
+  }
+
   /* ---------- Add / edit form ---------- */
-  function openForm(id = null) {
+  function openForm(id = null, defaults = {}) {
     activeDetailId = null;
     activeCountryClose = null;
     const existing = id ? byId(id) : null;
     const p = existing || {
       name: '', circle: state.circle !== 'all' ? state.circle : 'friends',
-      birthMonth: '', birthDay: '', birthYear: null, description: '', likes: [],
+      birthMonth: defaults.birthMonth || '', birthDay: '', birthYear: null, description: '', likes: [],
       favoriteFood: '', onlineMeta: { username: '', platform: '', timezone: '', country: '' },
     };
     const initCountry = p.onlineMeta.country || '';
@@ -1753,7 +1806,7 @@
         ...(existing && existing.onlineMeta ? existing.onlineMeta : {}),
         username: get('username'), platform: get('platform'), timezone: get('timezone'), country: get('country'),
       }
-      : {};
+      : (existing && existing.onlineMeta ? { ...existing.onlineMeta } : {});
     const wishedChecked = Boolean(fd.get('wishedThisYear'));
     const targetYear = currentYearFor({ circle, onlineMeta: nextOnlineMeta }, new Date());
     const person = normalizePerson({
@@ -2264,10 +2317,21 @@
     toastActionFn = null;
   }
 
-  function undoLastDelete() {
+  function undoLastAction() {
     if (!pendingUndo || corruptedRaw !== null) return;
-    const { person, index } = pendingUndo;
+    const action = pendingUndo;
     clearPendingUndo();
+    if (action.kind === 'clear-all') {
+      if (state.people.length) return;
+      state.people = action.people;
+      state.query = action.query || '';
+      state.country = action.country || '';
+      savePeople();
+      renderPage({ animate: false });
+      toast(`restored ${plural(action.people.length, 'person', 'people')}`);
+      return;
+    }
+    const { person, index } = action;
     if (byId(person.id)) return;
     const insertAt = Math.max(0, Math.min(index, state.people.length));
     state.people.splice(insertAt, 0, person);
@@ -2394,6 +2458,17 @@
         setMenu(false);
         openForm();
         break;
+      case 'add-month': {
+        if (corruptedRaw !== null) { toast('resolve corrupted storage first'); break; }
+        const m = parseInt(action.dataset.month, 10);
+        setMenu(false);
+        openForm(null, { birthMonth: (m >= 1 && m <= 12) ? m : '' });
+        break;
+      }
+      case 'shortcuts':
+        setMenu(false);
+        openShortcutsModal();
+        break;
       case 'edit': openForm(id); break;
       case 'open': requestCloseModal(() => openDetail(id)); break;
       case 'delete': confirmDelete(id); break;
@@ -2404,8 +2479,8 @@
         removePerson(id);
         closeModal();
         renderPage({ animate: false });
-        pendingUndo = { person: snapshot, index: idx };
-        toast(`${snapshot.name} removed`, { actionLabel: 'undo', onAction: undoLastDelete, duration: 5500 });
+        pendingUndo = { kind: 'delete', person: snapshot, index: idx };
+        toast(`${snapshot.name} removed`, { actionLabel: 'undo', onAction: undoLastAction, duration: 5500 });
         break;
       }
       case 'toast-action': {
@@ -2456,16 +2531,24 @@
         resetClearConfirm();
         $('[data-action="clear-all"]')?.focus({ preventScroll: true });
         break;
-      case 'clear-all-confirm':
-        clearPendingUndo();
+      case 'clear-all-confirm': {
+        const snapshot = state.people.map(clonePerson);
+        const prevQuery = state.query;
+        const prevCountry = state.country;
         state.people = [];
         state.query = '';
         state.country = '';
         savePeople();
         setMenu(false);
         renderPage({ animate: true });
-        toast('all entries cleared');
+        if (snapshot.length) {
+          pendingUndo = { kind: 'clear-all', people: snapshot, query: prevQuery, country: prevCountry };
+          toast('all entries cleared', { actionLabel: 'undo', onAction: undoLastAction, duration: 5500 });
+        } else {
+          toast('all entries cleared');
+        }
         break;
+      }
       case 'import-merge': {
         if (!pendingImport) break;
         const { incoming, invalidCount } = pendingImport;
@@ -2627,6 +2710,9 @@
       if ((e.key === 'e' || e.key === 'E') && activeDetailId) {
         e.preventDefault();
         openForm(activeDetailId);
+      } else if (e.key === '?' && $('[data-shortcuts-modal]', modalEl)) {
+        e.preventDefault();
+        closeModal();
       }
       return;
     }
@@ -2640,6 +2726,9 @@
       if (corruptedRaw !== null) { toast('resolve corrupted storage first'); return; }
       e.preventDefault();
       openForm();
+    } else if (e.key === '?') {
+      e.preventDefault();
+      openShortcutsModal();
     }
   });
 
@@ -2751,6 +2840,13 @@
         if (!faces.some((f) => f.status === 'loaded')) document.documentElement.classList.add('no-pixel');
       })
       .catch(() => document.documentElement.classList.add('no-pixel'));
+  }
+
+  /* ---------- Offline PWA Service Worker ---------- */
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.protocol === 'http:')) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
   }
 
   /* ---------- Boot ---------- */
