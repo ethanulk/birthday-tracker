@@ -910,7 +910,6 @@
             <span class="micro" id="resultCount" aria-live="polite"></span>
           </div>
         </div>
-        <div id="countryStrip"></div>
         <div class="toolbar">
           <label class="search">
             <span class="visually-hidden">search people</span>
@@ -925,6 +924,7 @@
             <button type="button" role="radio" data-sort="name" aria-checked="${state.sort === 'name'}" tabindex="${state.sort === 'name' ? 0 : -1}">by name</button>
           </div>`}
         </div>
+        <div id="countryStrip"></div>
         <div id="results"></div>
       </section>`;
 
@@ -1117,6 +1117,14 @@
     const topCircle = $('#topbarCircle');
     if (topCircle) {
       topCircle.textContent = state.circle === 'all' ? 'all' : CIRCLES[state.circle].title;
+    }
+
+    const topView = $('#topbarView');
+    if (topView) {
+      const nextView = state.view === 'calendar' ? 'upcoming' : 'calendar';
+      topView.textContent = nextView === 'calendar' ? 'cal' : 'list';
+      topView.setAttribute('aria-label', `switch to ${nextView} view`);
+      topView.setAttribute('title', `switch to ${nextView} view`);
     }
 
     const clearItem = $('#clearAllItem');
@@ -1313,9 +1321,11 @@
       </div>
       <h2 class="panel-title" id="modalTitle">${esc(p.name)}${flagHtml(personCountry(p), 'name-flag')}</h2>
       <p class="micro panel-meta">${esc(meta)}</p>
-      <div class="tags panel-badges">
-        ${zodiac ? `<span class="tag">${esc(zodiac)}</span>` : ''}
-        ${milestone ? `<span class="tag tag--milestone">${esc(milestone)}</span>` : ''}
+      <div class="panel-status-row">
+        ${(zodiac || milestone) ? `<div class="tags">
+          ${zodiac ? `<span class="tag">${esc(zodiac)}</span>` : ''}
+          ${milestone ? `<span class="tag tag--milestone">${esc(milestone)}</span>` : ''}
+        </div>` : ''}
         <button class="tag tag-btn${wished ? ' is-active' : ''}" type="button" data-action="toggle-wished" data-id="${esc(p.id)}" aria-pressed="${wished}">${wished ? `✓ wished ${curYear}` : `mark wished · ${curYear}`}</button>
       </div>
       ${subMeta ? `<p class="panel-submeta">${esc(subMeta)}</p>` : ''}
@@ -1442,6 +1452,8 @@
           <span class="hint">year is optional — used only to show age.</span>
         </fieldset>
 
+        <div class="form-divider"><span class="micro">optional details</span></div>
+
         <div class="field">
           <label class="micro field-label" for="f-desc">description <span class="opt">· optional</span></label>
           <textarea class="input" id="f-desc" name="description" maxlength="600" placeholder="short bio, vibe, how you met…">${esc(p.description)}</textarea>
@@ -1453,21 +1465,22 @@
           <div class="tags likes-preview" id="likesPreview" aria-hidden="true"></div>
         </div>
 
-        <div class="field">
-          <label class="micro field-label" for="f-food">favorite food <span class="opt">· optional</span></label>
-          <input class="input" id="f-food" name="favoriteFood" maxlength="80" autocomplete="off" value="${esc(p.favoriteFood)}" placeholder="ramen">
+        <div class="field-row-2 field-row-food">
+          <div class="field">
+            <label class="micro field-label" for="f-food">favorite food <span class="opt">· optional</span></label>
+            <input class="input" id="f-food" name="favoriteFood" maxlength="80" autocomplete="off" value="${esc(p.favoriteFood)}" placeholder="ramen">
+          </div>
+          <div class="field">
+            <label class="check-row check-row--inline">
+              <input type="checkbox" id="f-wished" name="wishedThisYear" value="1"${wishedChecked ? ' checked' : ''}>
+              <span class="micro">wished in ${formYear}</span>
+            </label>
+          </div>
         </div>
 
         <div class="field">
           <label class="micro field-label" for="f-gifts">gift ideas <span class="opt">· optional · one per line or comma</span></label>
           <textarea class="input input--sm" id="f-gifts" name="giftIdeas" maxlength="600" placeholder="matcha whisk, film roll…">${esc(personGiftIdeas(p).join('\n'))}</textarea>
-        </div>
-
-        <div class="field">
-          <label class="check-row">
-            <input type="checkbox" id="f-wished" name="wishedThisYear" value="1"${wishedChecked ? ' checked' : ''}>
-            <span class="micro">wished in ${formYear}</span>
-          </label>
         </div>
 
         <fieldset class="field online-fields" id="onlineFields"${p.circle === 'online' ? '' : ' hidden'}>
@@ -1509,7 +1522,7 @@
 
         <p class="form-error" id="formError" role="alert"></p>
 
-        <div class="panel-actions" style="margin-top:.25rem">
+        <div class="panel-actions">
           <button class="link-btn" type="button" data-action="${existing ? 'open' : 'close'}"${existing ? ` data-id="${esc(existing.id)}"` : ''}>cancel</button>
           <div class="right">
             <button class="btn btn-primary" type="submit">${existing ? 'save changes' : 'add person'}</button>
@@ -2347,11 +2360,11 @@
     if (!onAction) pendingUndo = null;
 
     if (actionLabel && onAction) {
-      el.innerHTML = `<span>${esc(message)}</span><button class="toast-action" type="button" data-action="toast-action">${esc(actionLabel)}</button>`;
+      el.innerHTML = `<span class="toast-msg">${esc(message)}</span><button class="toast-action" type="button" data-action="toast-action">${esc(actionLabel)}</button>`;
       el.classList.add('has-action', 'show');
     } else {
       el.classList.remove('has-action');
-      el.textContent = message;
+      el.innerHTML = `<span class="toast-msg">${esc(message)}</span>`;
       el.classList.add('show');
     }
 
@@ -2457,6 +2470,12 @@
         if (corruptedRaw !== null) { toast('resolve corrupted storage first'); break; }
         setMenu(false);
         openForm();
+        break;
+      case 'toggle-view':
+        state.view = state.view === 'calendar' ? 'upcoming' : 'calendar';
+        store.set(KEYS.view, state.view);
+        setMenu(false);
+        renderPage({ animate: true });
         break;
       case 'add-month': {
         if (corruptedRaw !== null) { toast('resolve corrupted storage first'); break; }
